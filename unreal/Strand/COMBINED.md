@@ -1,6 +1,6 @@
-# One build with pull requests 1 to 7 and 9
+# One build with pull requests 1 to 7 and 9 to 11
 
-This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9). `COMBINED.patch` holds every hookup line of 3, 4 and 6 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md` and `DUEL.md`. Those files still explain how each part works and what its limits are.
+This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10) and falling horses (11). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10 and 11 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md` and `HORSES.md`. Those files still explain how each part works and what its limits are.
 
 **None of this has been built or run in Unreal yet.** See "What was checked" at the end.
 
@@ -15,7 +15,7 @@ This branch holds the roadside verges (1), dragonfire (2), destruction and burn 
 
        git apply unreal/Strand/COMBINED.patch
 
-   Do not apply `GAIT.patch` as well, and do not add the lines from `DAMAGE.md` or `DUEL.md`: they are already in it. To take it all out again: `git apply -R unreal/Strand/COMBINED.patch`.
+   Do not apply `GAIT.patch`, `INJURY.patch` or `HORSES.patch` as well, and do not add the lines from `DAMAGE.md` or `DUEL.md`: they are already in it. To take it all out again: `git apply -R unreal/Strand/COMBINED.patch`.
 
    Then add the faster rules, which change only `StrandSim`:
 
@@ -26,18 +26,20 @@ This branch holds the roadside verges (1), dragonfire (2), destruction and burn 
 4. Open the project once and wait for "ready" in the Output Log. This first start is long: it imports three larger effect textures, rewrites the fire and smoke materials and builds 98 ruin models.
 5. Look in the log for `things can be damaged` with a number above 0, and for shader errors in `M_Fx*`.
 
-If the patch does not apply, your copies of the reserved files have moved on since `main` at `ddedc5d`. The table below says what goes where, and the lines are in `DAMAGE.md`, `GAIT.patch` and `DUEL.md`.
+If the patch does not apply, your copies of the reserved files have moved on since `main` at `ddedc5d`. The table below says what goes where, and the lines are in `DAMAGE.md`, `GAIT.patch`, `DUEL.md`, `INJURY.patch` and `HORSES.patch`.
 
 | File | What the patch adds | For |
 |---|---|---|
-| `StrandBattle.h` | `Duel`, after `Fighter`, `Sim` and `Dragons`, and `Ruins`, after `Effects` | 3, 6 |
-| `StrandBattle.cpp` | `EndPlay`, `Muster`, `Begin`, the player's part of `Tick`, `Ruins.Open` and `Ruins.Frame`, `Strand.Gait`, the middle distance, and which attack clip the player shows | 3, 4, 6 |
-| `StrandCloseCombat.h` | Each man's own walk and stance | 4 |
+| `StrandBattle.h` | `Duel` and then `Injury`, after `Fighter`, `Sim` and `Dragons`, and `Ruins`, after `Effects` | 3, 6, 10 |
+| `StrandBattle.cpp` | `EndPlay`, `Muster`, `Begin`, the player's part of `Tick`, `Ruins.Open` and `Ruins.Frame`, `Strand.Gait`, the middle distance, which attack clip the player shows, his wounds, and who draws a dead siege rider | 3, 4, 6, 10, 11 |
+| `StrandCloseCombat.h` | Each man's own walk and stance, and the poses of a wounded player | 4, 10 |
 | `Core/StrandFootwork.h` | A boot that is still swinging is not held | 4 |
 | `StrandMounts.cpp` | A landing or a tread breaks scenery | 3 |
 | `StrandScorpions.cpp` | A bolt that misses can break light scenery. Optional | 3 |
+| `StrandCavalry.h/.cpp` | Horses that fall as bodies, with the sound and dust when they land | 11 |
+| `Core/StrandHorse.h/.cpp`, `Core/StrandSaddle.cpp` | A horse remembers which way the last blow went | 11 |
 
-Three edits had to be put in order: in `Muster`, `Duel` is let go before `Fighter`, and `Ruins` is reset after `Effects`. In `Tick`, `Ruins.Frame` runs after `Effects.Frame`, because it reads the heat that the fire has just left.
+Three edits had to be put in order: in `Muster`, `Injury` is let go before `Duel` and `Duel` before `Fighter`, and `Ruins` is reset after `Effects`. In `Tick`, `Ruins.Frame` runs after `Effects.Frame`, because it reads the heat that the fire has just left.
 
 The verges are the one part that the patch does not place. Copy the six `.sprop` files from `outputs/Tumbleton/Verges` into `unreal/Strand/Art/Town`, run `Strand.BuildTown` and place them as `HANDOFF.md` beside them says. They can wait: nothing else needs them.
 
@@ -50,7 +52,9 @@ The verges are the one part that the patch does not place. Copy the six `.sprop`
 3. Press V and do it again. A thrust and a kick still look like a cut in first person.
 4. Watch a company from about 5 m and from 15 m, standing and setting off. Then type `Strand.Gait 0` and `Strand.Gait 1` in the console to compare. Look for boots that slide and shields that cut into bodies.
 5. Mount with E, ride, strike, get down and fight again. The new attacks are off in the saddle and should be back on foot.
-6. Leave for the menu and start another battle, once from the saddle. It should not crash, and all scenery should be whole.
+6. Let yourself be hit without guarding, a few times. A hard hit should hurt an arm, a leg or the body for some seconds. Hold B to bind it. Look at the first-person hands above all: nobody has seen those poses yet.
+7. Ride at spearmen until your horse is killed, and watch a charge from the side. Horses should go down each in their own way, without legs through bodies or long slides.
+8. Leave for the menu and start another battle, once from the saddle. It should not crash, and all scenery should be whole.
 
 **On a dragon,** in the same window: press 4 for a new battle as Gaemon Waters.
 
@@ -60,9 +64,9 @@ The verges are the one part that the patch does not place. Copy the six `.sprop`
 4. Land among wagons. Those under the dragon should break.
 5. Walk, stand for half a minute, and take off.
 
-**The siege,** `Play-Melee.cmd` (Jeyne at the walls), which is also what a plain start opens: play a minute on foot. Ladders, engines and the horse should still take over from the new combat. The dragons do not land here, so the field is the place for that.
+**The siege,** `Play-Melee.cmd` (Jeyne at the walls), which is also what a plain start opens: play a minute on foot. Ladders, engines and the horse should still take over from the new combat. Watch the mounted men in the centre: a dead horse should stay, with exactly one dead rider by it. The dragons do not land here, so the field is the place for that.
 
-**Frame time.** The effects and the damage both come out of the 0.3 ms that `TEAM.md` gives Effects, and dragon bodies have 0.2 ms. On the cloud machine this was written on, with both dragons breathing over 400 damageable things in the full battle, the fire and other effects took about 0.16 ms a frame, the damage 0.06 ms and the dragons 0.12 ms. Soldier movement took 0.40 ms in its own test. So effects and damage together should fit, at about 0.22 ms. The graphics cost of the finer fire is not known at all.
+**Frame time.** The effects and the damage both come out of the 0.3 ms that `TEAM.md` gives Effects, and dragon bodies have 0.2 ms. On the cloud machine this was written on, with both dragons breathing over 400 damageable things in the full battle, the fire and other effects took about 0.16 ms a frame, the damage 0.06 ms and the dragons 0.12 ms. Soldier movement took 0.40 ms in its own test. So effects and damage together should fit, at about 0.22 ms. Horses that fall are the new thing to measure: about 1.4 to 1.9 ms while 24 fall at once close by, and almost nothing once they lie still. If a charge stutters, lower `Most` in `FHorseFalls`. The graphics cost of the finer fire is not known at all.
 
 ## If one part is wrong
 
@@ -70,6 +74,8 @@ The verges are the one part that the patch does not place. Copy the six `.sprop`
 |---|---|
 | Soldier movement | `Strand.Gait 0`. The footwork fix stays |
 | Close combat | Take out the line in `Begin` that makes `Duel`. The old fighting comes back |
+| Injuries | Take out the line in `Begin` that makes `Injury` |
+| Falling horses | Set `Most` in `FHorseFalls` (`Core/StrandHorseFall.h`) to 0. They then play the old clips |
 | Faster rules | `git apply -R unreal/Strand/SPEED.patch` |
 | Damage | Take out the line `Ruins.Open`. Nothing is then found to damage |
 | Dragon movement | Set all eight numbers in `FBeastManner` (`Core/StrandBeastLife.h`) to 0 |
@@ -81,14 +87,16 @@ The dragonfire itself has no switch.
 
 - **Men burn before the fire arrives.** The rules still burn at `FDragon::Hit` at once, while tents and houses now wait for the visible fire. Side by side this may be easier to notice than before. Pull request 2 says what to change in `StrandHeroes`.
 - **L1** makes an overhead or a kick, and still zooms in first person.
-- **The controls page** in `StrandScreens.cpp` does not list the new attacks. `DUEL.md` has the table.
+- **The controls page** in `StrandScreens.cpp` does not list the new attacks or the button that binds a wound (B, or right on the direction pad). `DUEL.md` and `INJURY.md` have them.
 - **Bodies from a pack** (`Troupe.Star`) choose the player's attack from `F.Combo`, which knows only three. With such a body a thrust or a kick plays the first attack.
+- **A sharp breath** is missing for a hit to the body. A quiet shout stands in for it.
+- **Soldiers walk through a fallen horse.** That needs a rule in `StrandSim`.
 - **The README** still describes the old three-hit chain under "Countering a strike".
 
 ## What was checked, and how
 
-- The 35 shorter engine-free tests of 1 to 7 (50 runs) pass with `COMBINED.patch` applied. All of them, with the speed test of 9, pass again with both patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
-- `Tests/combined_test.cpp` is new. It runs the duel, saddle, dragon bodies, fire and damage in one loop, in the order of `Tick`: a pass over tents at 30, 60 and 120 frames a second, a landing among wagons, mounting and getting down, a new battle begun from the saddle, 30 seconds in the press, and the siege. It also ran clean under the address and undefined-behaviour sanitizers.
+- All 38 shorter engine-free tests (53 runs) pass with both patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
+- `Tests/combined_test.cpp` is new. It runs the duel, wounds, saddle, dragon bodies, fire and damage in one loop, in the order of `Tick`: a pass over tents at 30, 60 and 120 frames a second, a landing among wagons, mounting and getting down with and without a wound, a new battle begun from the saddle, 30 seconds in the press, and the siege. It also ran clean under the address and undefined-behaviour sanitizers.
 - The patched files were put through clang with stand-ins for Unreal's headers. The patch adds no error to those the stand-ins cause by themselves. That catches wrong names and arguments, not what Unreal's own headers would refuse.
 - The patch applies, and comes out again, in a copy with Windows line endings.
 - **Not checked:** the Unreal build, shaders, looks, sound, shadows and real frame time.

@@ -1,10 +1,11 @@
-// The new parts together, in the order in which AStrandBattle::Tick runs them once COMBINED.patch is in: the player's duel, the saddle, the dragons'
+// The new parts together, in the order in which AStrandBattle::Tick runs them once COMBINED.patch is in: the player's duel and his wounds, the saddle, the dragons'
 // bodies, dragonfire and damage to the scenery. Each part has its own test; this one looks only at where they meet. From unreal/Strand:
 //   g++ -std=c++20 -O2 -ISource/Strand/Core Tests/combined_test.cpp Source/Strand/Core/*.cpp -o /tmp/combined && /tmp/combined Content/StrandData/
 #include "StrandClaws.h"
 #include "StrandDamage.h"
 #include "StrandDuel.h"
 #include "StrandFx.h"
+#include "StrandInjury.h"
 #include "StrandMelee.h"
 #include "StrandSaddle.h"
 #include "StrandSiege.h"
@@ -36,27 +37,27 @@ static double Ms(std::chrono::steady_clock::time_point From) { return std::chron
 // Everything that a frame of the game runs, apart from drawing. The members stand in the order they have in AStrandBattle, so they also go in that order.
 struct FGame
 {
-	std::unique_ptr<FBattle> Sim; std::unique_ptr<FFighter> Fighter; std::unique_ptr<FDragon> Dragons[2]; std::unique_ptr<FDuel> Duel;
+	std::unique_ptr<FBattle> Sim; std::unique_ptr<FFighter> Fighter; std::unique_ptr<FDragon> Dragons[2]; std::unique_ptr<FDuel> Duel; std::unique_ptr<FInjury> Injury;
 	FFx Fx; FDamage Ruins; FClaws Claws[2]; std::vector<FClaws*> All; FBeastWorld World; FClawInput Ask[2];
-	FHeroInput In; FDuelInput Press; FCavalry Horses; FSaddle Saddle; FSaddleAsk Mount; bool bBody = true;
+	FHeroInput In; FDuelInput Press; FCavalry Horses; FSaddle Saddle; FSaddleAsk Mount; bool bBody = true, bBind = false;
 	double Body = 0, Fire = 0, Damage = 0, Fight = 0; int Frames = 0;
 
 	void Muster(const FBeastRig (&Rigs)[2], uint32_t Seed, float Share = 1.f)
 	{      // as AStrandBattle::Muster with the patch
-		Duel.reset(); Fighter.reset(); Sim = std::make_unique<FBattle>(Seed, Share); for (int S = 0; S < 2; ++S) Dragons[S] = std::make_unique<FDragon>(S);
+		Injury.reset(); Duel.reset(); Fighter.reset(); Sim = std::make_unique<FBattle>(Seed, Share); for (int S = 0; S < 2; ++S) Dragons[S] = std::make_unique<FDragon>(S);
 		Fx.Reset(); Fx.Now += 60.f; Ruins.Reset(); Ruins.Changed.clear(); Saddle = FSaddle{}; Horses = FCavalry{}; Horses.Muster(60, Seed); All.clear();
 		for (int S = 0; S < 2; ++S) { Claws[S].Bind(Dragons[S].get(), &Rigs[S], Rigs[S].Long); All.push_back(&Claws[S]); }
 		World.Ground = [](float X, float Z) { return HeightAt(X, Z); }; World.Water = [this](float, float) { return Sim->Tide; }; World.Block = [](float& X, float& Z, float R) { return PierPush(X, Z, R); };
 		World.Strike = [this](float X, float Z, float Yaw, float Range, float Half, float Harm, float Push, bool bBy, int Side) { return Sim->Maul(X, Z, Yaw, Range, Half, Harm, Side, Push, bBy); };
 	}
-	void Begin(int Hero) { Fighter = std::make_unique<FFighter>(*Sim, Heroes[size_t(Hero)]); Duel = std::make_unique<FDuel>(*Sim, *Fighter, 5u); Saddle.Muster(*Fighter, 5); }
+	void Begin(int Hero) { Fighter = std::make_unique<FFighter>(*Sim, Heroes[size_t(Hero)]); Duel = std::make_unique<FDuel>(*Sim, *Fighter, 5u); Injury = std::make_unique<FInjury>(*Sim, *Fighter); Saddle.Muster(*Fighter, 5); }
 	void Tick(float Dt, bool bBattle = true)
 	{
 		if (bBattle) Sim->Step(Dt);
 		if (Fighter)
 		{
 			const auto T0 = std::chrono::steady_clock::now(); FDragon& Foe = *Dragons[1 - Fighter->Hero.Side];
-			const FHeroInput Now = Duel->Before(Dt, In, Press, !Saddle.Mounted()); Saddle.Step(*Sim, *Fighter, Horses, Foe, Now, Mount, Dt); Duel->After(Dt, Foe);
+			FHeroInput Now = Duel->Before(Dt, In, Press, !Saddle.Mounted()); Now = Injury->Before(Dt, Now, bBind, !Saddle.Mounted(), &Duel->HeavyRecovery); Saddle.Step(*Sim, *Fighter, Horses, Foe, Now, Mount, Dt); Duel->After(Dt, Foe); Injury->After(Dt);
 			Press.Press = EStroke::None; Mount = {}; Fight += Ms(T0);
 		}
 		const auto T1 = std::chrono::steady_clock::now();
@@ -87,7 +88,7 @@ struct FGame
 	{
 		bool b = true; for (const FClaws& C : Claws) for (float V : C.Body.Rows()) b = b && std::isfinite(V);
 		for (const FThing& T : Ruins.Things) b = b && std::isfinite(T.Warm + T.Fuel + T.Flame); for (const FHotSpot& H : Fx.Hot) b = b && std::isfinite(H.At.X + H.At.Y + H.At.Z + H.Flux);
-		if (Fighter) b = b && std::isfinite(Fighter->Pos.X + Fighter->Pos.Z + Fighter->LookYaw + Fighter->Stamina + Fighter->Attack); return b;
+		if (Fighter) b = b && std::isfinite(Fighter->Pos.X + Fighter->Pos.Z + Fighter->LookYaw + Fighter->Stamina + Fighter->Attack + Injury->Weight + Injury->Dip()); return b;
 	}
 };
 static FVec Ground(float X, float Z) { return {X, HeightAt(X, Z), Z}; }
@@ -135,6 +136,20 @@ static void Riding(const FBeastRig (&Rigs)[2])
 	G.In.Forward = 0; Run(3.f); G.Mount.bMount = true; Run(2.5f); Check(!G.Saddle.Mounted(), "he gets down", 0); Check(Parry(), "and parries again by the new rules", 1);
 	G.Mount.bWhistle = true; Run(3.f); G.Mount.bMount = true; Run(2.f); const bool bUp = G.Saddle.InSaddle(); G.Muster(Rigs, 4, .06f); G.Begin(4); G.Tick(1 / 60.f, true); Check(bUp && G.Finite() && bool(G.Sim->OnPlayerHit), "a new battle begun from the saddle leaves nothing of the old one behind", 1);
 }
+// A wound goes round the duel, and the saddle goes round both. He carries it onto the horse, gets no new one there, and can be hurt again on foot.
+static void Wounded(const FBeastRig (&Rigs)[2])
+{
+	FGame G; G.bBody = false; G.Muster(Rigs, 3, 1.f); G.Begin(0); FFighter& F = *G.Fighter; F.Pos.X = -60; F.Pos.Z = Heroes[0].Side == Attacker ? -150.f : 40.f; G.Saddle.Horse.Place(F.Pos.X + 4, F.Pos.Z, 0); G.Dragons[0]->Pos = {-900, 200, -900}; G.Dragons[1]->Pos = {900, 200, -900};
+	const auto Run = [&](float Seconds) { for (int I = 0; I < int(Seconds * 60); ++I) G.Tick(1 / 60.f, false); };
+	const auto Hit = [&] { return G.Sim->OnPlayerHit(.1f, -std::sin(F.LookYaw), -std::cos(F.LookYaw)); };
+	std::puts("-- wounds, the duel and the saddle"); Run(1.f); G.In.bGuard = true; Run(.1f); Hit(); Check(G.Injury->Wounds == 0 && G.Duel->Riposte > 0.f, "a parry still opens a riposte and leaves no wound", G.Injury->Wounds);
+	G.In.bGuard = false; Run(1.f); Hit(); Run(.1f); Check(G.Injury->Wounds == 1 && G.Injury->Wound == EWound::Leg, "an open hit wounds", G.Injury->Wounds);
+	G.Mount.bWhistle = true; Run(2.5f); G.Mount.bMount = true; Run(2.f); const bool bUp = G.Saddle.InSaddle(); int Landed = 0; const float Was = F.Health; Run(6.f); for (int I = 0; I < 6; ++I) { G.Saddle.Horse.Health = 1.f; Hit(); Run(.5f); } Landed = F.Health < Was;
+	Check(bUp && Landed && G.Injury->Wounds == 1 && G.Injury->Wound == EWound::None, "in the saddle it passes, and blows there leave no new one", G.Injury->Wounds);
+	Run(8.f); G.Mount.bMount = true; Run(2.5f); F.Health = 100.f; Hit(); Run(.1f); Check(!G.Saddle.Mounted() && G.Injury->Wounds == 2, "back on foot he can be hurt again", G.Injury->Wounds);
+	G.bBind = true; Run(2.5f); G.bBind = false; Check(G.Injury->Bound == 1 && G.Injury->Wound == EWound::None, "and he binds it", G.Injury->Bound);
+	G.Muster(Rigs, 4, .06f); Check(!G.Sim->OnPlayerHit, "a new battle leaves nothing of it behind", 0);
+}
 // The press at Stone Bridge with all of it running, and what each part costs.
 static void Press(const FBeastRig (&Rigs)[2])
 {
@@ -153,11 +168,11 @@ static void Press(const FBeastRig (&Rigs)[2])
 // The same duel in the siege, which is what the game starts in.
 static void InSiege()
 {
-	Town::SelectSiege(true); FBattle B(948); FDragon A(0), R(1); FSiege S(B, 0, &A, &R); std::puts("-- the siege"); { FFighter F(B, SiegeHero(0)); FDuel D(B, F, 3); bool bFinite = true; int Began = 0;
+	Town::SelectSiege(true); FBattle B(948); FDragon A(0), R(1); FSiege S(B, 0, &A, &R); std::puts("-- the siege"); { FFighter F(B, SiegeHero(0)); FDuel D(B, F, 3); FInjury J(B, F); bool bFinite = true; int Began = 0;
 	for (int I = 0; I < 30 * 40; ++I)
 	{
 		const float Dt = 1 / 30.f; B.Step(Dt); B.Events.clear(); FHeroInput In; In.Forward = I < 300; FDuelInput Ask; if (I % 30 == 0) Ask.Press = EStroke(1 + I / 30 % 4);
-		In = D.Before(Dt, In, Ask, !S.Mounted && !S.Engine && !S.Climbing(B.Player)); F.Update(Dt, In, R); D.After(Dt, R); Began += D.bBegan; bFinite = bFinite && std::isfinite(F.Pos.X + F.Pos.Y + F.Pos.Z + F.Attack);
+		In = D.Before(Dt, In, Ask, !S.Mounted && !S.Engine && !S.Climbing(B.Player)); In = J.Before(Dt, In, false, !S.Mounted && !S.Engine && !S.Climbing(B.Player), &D.HeavyRecovery); F.Update(Dt, In, R); D.After(Dt, R); J.After(Dt); Began += D.bBegan; bFinite = bFinite && std::isfinite(F.Pos.X + F.Pos.Y + F.Pos.Z + F.Attack);
 	}
 	Check(bFinite && Began > 5, "the player strikes there too. Blows", Began); } Check(!B.OnPlayerHit, "and leaves nothing behind", 0); Town::SelectSiege(false);
 }
@@ -165,6 +180,6 @@ int main(int Count, char** Words)
 {
 	const std::string Folder = Count > 1 ? Words[1] : "Content/StrandData/"; FBeastRig Rigs[2];
 	if (!Read(Folder + "dragon_pale", Rigs[0]) || !Read(Folder + "dragon_rust", Rigs[1])) { std::printf("cannot read the dragons in %s\n", Folder.c_str()); return 1; }
-	for (float Hz : {30.f, 60.f, 120.f}) Pass(Rigs, Hz); Landing(Rigs); Riding(Rigs); Press(Rigs); InSiege();
+	for (float Hz : {30.f, 60.f, 120.f}) Pass(Rigs, Hz); Landing(Rigs); Riding(Rigs); Wounded(Rigs); Press(Rigs); InSiege();
 	std::puts(Bad ? "FAILED" : "all good"); return Bad ? 1 : 0;
 }
