@@ -69,7 +69,8 @@ bool FStrandScorpions::Dress(AStrandBattle& Game, FDressed& To, bool bMiddle)
 	auto Skin = [&](const TCHAR* Surface, const FString& Set)
 	{
 		auto* M = UMaterialInstanceDynamic::Create(StrandAssets::Material(Surface), &Game); Game.Keep.Add(M);
-		M->SetTextureParameterValue(TEXT("Bones"), Drill.Bones); M->SetScalarParameterValue(TEXT("BoneColumns"), float(Drill.Joints * 3)); M->SetScalarParameterValue(TEXT("BoneRows"), float(Drill.Rows));
+		if (Set == TEXT("Levy")) M->SetScalarParameterValue(TEXT("Livery"), 1.f);
+        M->SetTextureParameterValue(TEXT("Bones"), Drill.Bones); M->SetScalarParameterValue(TEXT("BoneColumns"), float(Drill.Joints * 3)); M->SetScalarParameterValue(TEXT("BoneRows"), float(Drill.Rows));
 		for (const TCHAR* Kind : {TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM")}) if (UTexture2D* T = StrandAssets::Texture(FString::Printf(TEXT("T_%s_%s"), *Set, Kind))) M->SetTextureParameterValue(Kind, T);
 		return M;
 	};

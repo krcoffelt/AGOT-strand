@@ -34,7 +34,7 @@ struct FGlow { FVec At; float Reach = 0, Power = 0, Tint = 0; };      // a light
 class FFx
 {
 public:
-	static constexpr std::array<int, size_t(ESheet::Count)> Room{1700, 1700, 1200, 1400, 700};      // the most cards alive on each sheet
+	static constexpr std::array<int, size_t(ESheet::Count)> Room{700, 1700, 1200, 1400, 700};      // the most cards alive on each sheet
 	static constexpr int MaxGlows = 8;
 	void Reset();
 	void Event(const FBattle& B, const FBattleEvent& E, const FVec& Eye);
@@ -43,13 +43,8 @@ public:
 	void Shot(const FBattle& B, const FShotEvent& E);      // a scorpion looses or burns, or its bolt ends somewhere
 	void Wake(const FVec& From, const FVec& To);           // the thin wake of a bolt over one frame
 	void Smoulder(const FVec& At, float Vigour);           // one puff over something burnt
-	void Hoof(const FBattle& B, const FVec& At, const FVec& Ahead, float Speed);      // a horse's hoof comes down
-	void Scuff(const FBattle& B, const FVec& At, const FVec& Way, float Far);
 	void Guard(const FVec& At, const FVec& Facing);      // the player's own guard takes a blow
 
-	struct FJet { static constexpr size_t Size = 88; std::array<FCard, Size> Cards; FVec From, Run, Vel, Aim, Bow; float Front = 0, Back = 0, Flow = 0, Flight = 0.5f; bool bOn = false, bBlowing = false; };
-	std::array<FJet, 2> Jets;                            // each dragon's stream of fire, laid anew every frame. They own the first JetSlots places of the fire sheet.
-	static constexpr int JetSlots = int(FJet::Size) * 2;
 	int Place(size_t Sheet, const FCard& C);             // the slot to draw a new card in: one whose card is over, or if there is none, the next in turn
 	float Thick = 1;                                     // how much haze and mist: 0 none, 1 as made, 2 twice as dense
 	FTownFire Town;                                      // the houses across the river and which of them burn
@@ -62,14 +57,10 @@ public:
 private:
 	std::array<std::vector<float>, size_t(ESheet::Count)> Ends; std::array<int, size_t(ESheet::Count)> NextSlot{};      // when each slot is free again. Kept over a reset, because Now goes on.
 	struct FBed { FVec At; float Size, Birth, Life, Tint, NextFlame, NextSmoke; };
-	void Stream(const FBattle& B, const FDragon& D, int S, float Dt);
 	void Breath(const FBattle& B, const FDragon& D, int S, float Dt);
 	void Wind(const FBattle& B, const FDragon& D, int S, float Dt);
 	void Feet(const FBattle& B, const FVec& Eye, const FVec& Look);
 	void Haze(const FBattle& B, const FVec& Eye, float Dt);
-	void Columns(const FBattle& B, float Dt);
-	void CampFires(const FVec& Eye, float Dt);
-	void Pall(const FBattle& B, const FVec& Eye, float Dt);
 	void Mist(const FBattle& B, const FVec& Eye, const FVec& Look, float Dt);
 	void Beds(const FBattle& B, const FVec& Eye);
 	void TownFires(const FVec& Eye, float Dt);
@@ -82,10 +73,7 @@ private:
 	float Roll(float A, float B) { return A + (B - A) * Rand.Next(); }
 	FVec Ball(float R);
 	FRandom Rand{4021};
-	struct FColumn { FVec At; float Birth, Life, Power, Owed, NextFlame; };      // something that burns on the field for minutes
-	void Kindle(const FBattle& B, const FVec& At, float Life, float Power);
-	std::vector<FColumn> Fires; float NextFire = 0, OwedDust = 0, OwedVeil = 0; std::vector<std::array<float, 2>> OwedCamp;
 	std::vector<FBed> Burning; std::vector<float> WasPhase; std::vector<uint8_t> WasDead;
-	float OwedHaze = 0, OwedMist = 0; bool bFirstMist = true; float OwedPall = 0; std::vector<std::array<float, 3>> OwedTown; std::array<float, 2> OwedSmoke{}, OwedWind{}, Heat{}, WasFlap{}, NextBed{};
+	float OwedWreck = 0, OwedHaze = 0, OwedMist = 0; bool bFirstMist = true; float OwedPall = 0; std::vector<std::array<float, 3>> OwedTown; std::array<float, 2> OwedSmoke{}, OwedWind{}, Heat{}, WasFlap{}, NextBed{}; 
 };
 }

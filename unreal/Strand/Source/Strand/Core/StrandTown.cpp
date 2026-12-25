@@ -1,6 +1,5 @@
 #include "StrandTown.h"
 #include "StrandSim.h"
-#include "StrandGround.h"
 #include <cmath>
 #include <cstring>
 #include <queue>
@@ -10,8 +9,6 @@ namespace Strand::Town
 namespace
 {
 thread_local bool Campaign=false;
-constexpr float TerraceY=21.5f;
-float CastleScale() { return Campaign ? .80f : KeepScale; }
 constexpr float Radians = 3.14159265f / 180.f, GateZ = 633.f, GateY = 11.f, GateScale = 1.14f;
 float Ease(float T) { T = std::clamp(T, 0.f, 1.f); return T * T * (3.f - 2.f * T); }
 
@@ -48,21 +45,19 @@ struct FTown
 	FTown()
 	{
 		FStream R(1347);
-		const FPiece Castle = Put(Keep, KeepX, KeepZ, KeepYaw, CastleScale(), Campaign ? TerraceY : KeepY);
+		const FPiece Castle = Put(Keep, KeepX, KeepZ, KeepYaw, KeepScale, KeepY);
 		// Curtain walls with the way in on the side of the market, a tower on each corner and the hall in the middle.
 		for (int S : {-1, 1})
 		{
 			Box(Castle, S * 26.f, 0, 1.4f, 20.f, 11.4f);
 			Box(Castle, S * 14.5f, 20.f, 11.6f, 1.4f, 11.4f);
 			for (int T : {-1, 1}) Box(Castle, S * 26.f, T * 20.f, 0, 0, 18.f, 5.2f);
-			Box(Castle, S * 12.f, -12.f, Campaign ? 4.62f : 0.f, Campaign ? 4.62f : 0.f,
-                Campaign ? (S>0 ? 29.9f : 24.f) : 31.f, Campaign ? 0.f : 5.f);
-            Box(Castle, S * 12.f, 10.f, Campaign ? 4.f : 0.f, Campaign ? 4.f : 0.f,
-                Campaign ? 23.5f : 27.f, Campaign ? 0.f : 4.1f);
+			Box(Castle, S * 12.f, -12.f, 0, 0, 31.f, 5.f);
+			Box(Castle, S * 12.f, 10.f, 0, 0, 27.f, 4.1f);
 		}
 		Box(Castle, 0, -20.f, 26.f, 1.4f, 11.4f);
 		Box(Castle, 0, 0, 12.5f, 14.f, 25.f);
-		Box(Put(KeepDoors, KeepX, KeepZ, KeepYaw, CastleScale(), Campaign ? TerraceY : KeepY, CastleGate), 0, 20.f, 2.95f, .4f, 7.f, 0, CastleGate);
+		Box(Put(KeepDoors, KeepX, KeepZ, KeepYaw, KeepScale, KeepY, CastleGate), 0, 20.f, 2.95f, .4f, 7.f, 0, CastleGate);
 
 		const FPiece House = Put(Gate, 0, GateZ, 180, GateScale, GateY);
 		for (int S : {-1, 1})
@@ -83,11 +78,7 @@ struct FTown
             };
             for(int S : {-1,1})
             {
-                for(int I=0; I<12; ++I) {
-                    const float X=S*(28.f+12*I);
-                    Curtain(X,633,0);
-                    if (S>0 && I>=9 && I<=10) Box(Pieces.back(),0,-2.22f,5.85f,.98f,8.7f);
-                }
+                for(int I=0; I<12; ++I) Curtain(S*(28.f+12*I),633,0);
                 if(S>0) Curtain(16,633,0);
                 for(int I=0;I<13;++I)
                 {
@@ -104,6 +95,7 @@ struct FTown
                 {
                     float Z=670.f+I*6.8f;
                     if(I!=3) Box(Put(RedStall+I%2,S*11.f,Z,S*90.f,1.f,HeightAt(S*11.f,Z)),0,0,2,1.35f,3);
+                    if(I%2==0) Box(Put(Barrels,S*14.f,Z,0,1,HeightAt(S*14.f,Z)),0,0,1,.9f,1.1f);
                 }
                 Box(Put(Cart,S*6.5f,664,26*S,1,11),0,0,1.2f,2,1.7f);
             }
@@ -125,99 +117,41 @@ struct FTown
 			}
 			for (int I = 0; I < 14; ++I)
 			{
-				Length(S * 161.f, 647.f + 12 * I, S * 90.f, -1);      // the battlements look outwards on both sides
+				Length(S * 161.f, 647.f + 12 * I, 90, -1);
 				if (I == 5 || I == 10) Drum(S * 161.f, 647.f + 12 * I, 1.1f);
 			}
 			for (int I = 0; I < 8; ++I) Box(Put(RedStall + I % 2, S * 9.f, 664.f + 6.6f * I, S * 90.f, .94f, HeightAt(S * 9.f, 664.f + 6.6f * I)), 0, 0, 2.f, 1.2f, 2.f);
 		}
-		// the market cross on its steps, and carts left where they stopped
-		Box(Put(Cross, Campaign?6.5f:0.f, 700.f, 12.f, 1.f, HeightAt(0, 700.f)), 0, 0, 0, 0, 4.6f, 1.75f);
-		constexpr float Carts[][3] = {{-16.5f, 671.f, 74.f}, {17.f, 683.f, -98.f}, {-17.2f, 702.f, 101.f}, {15.8f, 718.f, 62.f}, {-15.f, 733.f, -70.f}, {-4.6f, 746.f, 15.f}};
-		for (const auto& C : Carts) Box(Put(Cart, C[0], C[1], C[2], 1.f, HeightAt(C[0], C[1])), 0, 0, .85f, 1.15f, 1.35f);
-		// Houses stand in facing pairs of rows: a street before their doors, a lane behind. home0 to home5 of tools/battlefield/siege_town.py, half as wide and as deep.
-		constexpr float HalfX[] = {3.2f, 4.f, 3.f, 4.4f, 3.4f, 3.7f}, HalfZ[] = {4.7f, 4.2f, 4.5f, 4.3f, 4.9f, 3.9f}, High[] = {8.f, 6.f, 10.f, 9.f, 8.f, 7.f};
-		int Nth = 0;
-		// On the siege terrace, parcels face the cross streets. Leave courtyards
-		// beside the refuge, stairs, sortie gate, ram approach and convoy exits.
-		if (Campaign)
+		constexpr float HalfX[] = {3.5f, 3.8f, 2.95f, 3.85f, 2.9f, 3.45f}, HalfZ[] = {5.65f, 4.55f, 5.75f, 5.2f, 5.2f, 4.65f}, High[] = {8.f, 6.5f, 8.f, 11.f, 8.f, 6.f};
+		for (int Line = 0; Line < 9; ++Line)
 		{
-			constexpr float Trees[][2]={{-13,648},{15,651},{-19,661},{21,665},{-17,682},{16,696},{-14,710},{12,726},
-				{-45,672},{-49,703},{-37,716},{-71,697},{-72,747},{-95,735},{-133,735},{43,703},{68,696}};
-			for (const auto& T : Trees)
-			{
-				const float Scale=.95f+.18f*std::sin(T[0]*2.67f);
-				Box(Put(Olive,T[0],T[1],T[0]*39.f,Scale,HeightAt(T[0],T[1])),0,0,0,0,2.2f,.29f);
-			}
-			// Small plots along the northern lane and the foot of the castle.
-			// Leave the square, inn yard and the turn at (152,659) open.
-			struct FLot { int Kind; float X,Z,Turn; int Face; };
-			constexpr FLot Lots[]={
-				{Home0,-24,669,88,0}, {Home5,-11,731,96,0},
-				{Home1,-10,745,84,0}, {Home0,-12,758,95,1}, {Home1,-11,774,90,0},
-				{Home5,15,747,-94,0}, {Home2,16,761,-91,0}, {Home1,15,775,-84,0},
-				{Home1,24,708,-92,0}, {Home5,37,709,184,1},
-				{Home5,45,696,172,0}, {Home1,57,696,184,0},
-				{Home1,92,696,186,0}, {Home3,104,696,176,0}, {Home0,116,696,171,1},
-				{Home1,127,696,179,0}
-			};
-			for (const auto& Lot:Lots)
-			{
-				auto& Building=Put(Lot.Kind,Lot.X,Lot.Z,Lot.Turn,.91f,HeightAt(Lot.X,Lot.Z));
-				Building.Look=Lot.Face;
-				Box(Building,0,0,HalfX[Lot.Kind],HalfZ[Lot.Kind],High[Lot.Kind]);
-			}
-			for (int RowIndex=0; RowIndex<9; ++RowIndex)
-			{
-				const float Depth[] = {647,665,680,696,711,726,744,760,776};
-				for (int ColIndex=-13; ColIndex<=13; ++ColIndex)
-				{
-					const float X=ColIndex*11.45f+1.4f*std::sin(.48f*ColIndex+.7f*RowIndex)+R.Range(-.55f,.55f);
-					// The eastbound evacuation turns twice, along Z=659 and then X=152.
-					const float P=Depth[RowIndex]+R.Range(-1.25f,1.25f)+(RowIndex==1 && X>0 ? 2.6f:0.f);
-					const float A=std::abs(X);
-					if (A<20.f || std::abs(A-77.f)<6.5f || (A<39 && P<661)) continue;
-					if ((X>102.f && P<657) || (X>13.f && X<50.f && P<693.f)) continue;
-					if (X<0 && X>-52 && P>673 && P<711) continue;
-					if (X<0 && X>-68 && X<-49 && P>666 && P<685) continue;
-					if (X>0 && P>681.f && X<155.f && P>705.f-std::min(24.f,.62f*X))
-					{
-						// Put low dwellings on the flatter shelves, outside the keep
-						// curtain and clear of the road that climbs from the market.
-						if (A<32 || (X>37 && X<132 && P>711) || Ground::Street(X,P)<5.3f) continue;
-						const float H=HeightAt(X,P);
-						if (std::abs(HeightAt(X,P+4)-H)>1.85f || std::abs(HeightAt(X,P-4)-H)>1.85f) continue;
-					}
-					if (X>0 && P>713 && P<754) continue;
-					if ((RowIndex==3 || RowIndex==4) && A<30.f) continue;
-					bool Garden=false;
-					for (const auto& T : Trees) if (std::abs(X-T[0])<5.5f && std::abs(P-T[1])<6.f) Garden=true;
-					if (Garden || R.Next()<.055f) continue;
-					const bool Cones=P>706 && R.Next()<.55f;
-					const int Kind=Cones ? (R.Next()>.5f ? Home1:Home5) : R.Pick(6);
-					const float Turn=(RowIndex%2 ? 180.f:0.f)+R.Range(-6,6);
-					const float Scale=R.Range(.94f,1.045f);
-					const int Look=Cones ? 0 : R.Pick(2);
-					if (X>143.f && P>655 && P<742) continue;
-					auto& Building=Put(Kind,X,P,Turn,Scale,HeightAt(X,P));
-					Building.Look=Look;
-					Box(Building,0,0,HalfX[Kind],HalfZ[Kind],High[Kind]);
-				}
-			}
-		}
-		else for (int Line = 0; Line < 9; ++Line)
-		{
-			const float Z = 648.f + Line * 16.f + (Line % 2 ? 1.2f : -1.2f);
+			const float Z = 648.f + Line * 16.f;
 			for (int Col = -13; Col <= 13; ++Col)
 			{
 				const float X = Col * 11.f + 3.6f * std::sin(Z * .057f + Col * .46f), P = Z + 2.4f * std::sin(X * .052f + Line * .39f);
 				if (std::abs(X) < (Line < 5 ? 22 : 11) || std::abs(Col) == 7 || (X > 30 && P > 684 && X < 132) || R.Next() < .13f) continue;
-				const int Kind = R.Pick(6); const float Turn = (Line % 2 ? 180.f : 0.f) + R.Range(-7, 7), Scale = R.Range(.92f, 1.08f);
-				if (Line == 0) continue;      // the lane behind the wall, where the defenders stand
-				FPiece& Home = Put(Kind, X, P, Turn, Scale, HeightAt(X, P)); Home.Look = Nth++ % 2;
-				Box(Home, 0, 0, HalfX[Kind], HalfZ[Kind], High[Kind]);
+				// Frontages turn at the two cross streets. Pair gables around the market.
+                const bool Corner = std::abs(Col)==6 || std::abs(Col)==8;
+                const int Kind = R.Pick(6);
+                const float Face = Corner ? (Col<0 ? -90.f : 90.f) : (Line % 2 ? 180.f : 0.f);
+                const float Turn = Face + R.Range(-7,7), Scale = R.Range(.83f,Corner ? .96f : 1.09f);
+				if (Campaign && (X>139 || Line==1 || std::abs(X)<21.f || (X<0 && X>-55 && P<718)
+                    || std::abs(P-735)<10 || (X>22 && X<51 && P<700) || P>778)) continue;
+                if (Line == 0) continue;      // the lane behind the wall, where the defenders stand
+				Box(Put(Kind, X, P, Turn, Scale, HeightAt(X, P)), 0, 0, HalfX[Kind], HalfZ[Kind], High[Kind]);
 			}
 		}
-		for (int I = 0; I < int(Solids.size()); ++I)
+		// Leave the centre of the gate ramp and both breach lanes clear.
+        if (!Campaign) for (int S : {-1,1})
+        {
+            for (int I=0; I<4; ++I)
+            {
+                const float X=S*(13.6f+.6f*(I%2)), Z=665.f+13.2f*I+S*1.4f;
+                if (I%2) Box(Put(Cart,X,Z,S*13.f,1.f,HeightAt(X,Z)),0,.38f,1.16f,1.94f,1.57f);
+                else Box(Put(Barrels,X,Z,S*27.f,1.f,HeightAt(X,Z)),0,0,1.f,.85f,1.f);
+            }
+        }
+        for (int I = 0; I < int(Solids.size()); ++I)
 		{
 			const FSolid& B = Solids[I]; const float Wide = (B.R > 0 ? B.R : std::hypot(B.HX, B.HZ)) + 1.2f;
 			for (int J = Row(B.Z - Wide); J <= Row(B.Z + Wide); ++J) for (int K = Col(B.X - Wide); K <= Col(B.X + Wide); ++K) Cells[J * NX + K].push_back(I);
@@ -232,22 +166,16 @@ bool IsSiege() { return Campaign; }
 float StairHeight(float Z) { return 11.f+8.f*std::clamp((StairEnd-Z)/17.f,0.f,1.f); }
 bool OnWalk(float X,float Z) { return std::abs(X)<=71.f && Z>=((std::abs(X)<14 || (X<-16 && X>-21)) ? 637.f : 632.6f) && Z<=641.f; }
 const FPortal Portal[Portals]{
-	{"the town gate", 0.f, GateZ, 0.f, 3.4f, 7000.f},
-	{"the west wall", -64.f, 635.72f, 0.f, 5.6f, 9520.f},
-	{"the east wall", 64.f, 635.72f, 0.f, 5.6f, 9520.f},
-	{"the castle gate", 88.18f, 730.24f, 0.f, 3.f, 5880.f},
+	{"the town gate", 0.f, GateZ, 0.f, 3.4f, 5000.f},
+	{"the west wall", -64.f, 635.72f, 0.f, 5.6f, 6800.f},
+	{"the east wall", 64.f, 635.72f, 0.f, 5.6f, 6800.f},
+	{"the castle gate", 88.18f, 730.24f, 0.f, 3.f, 4200.f},
 };
 const std::vector<FPiece>& Pieces() { return All().Pieces; }
 float WallZ(float X) { return GateZ + std::max(0.f, std::abs(X) - 16.f) * (.68f / 12.f); }
 
 float Shape(float X, float Z, float H)
 {
-	if (Campaign && Z<=248 && X<-212)
-	{
-		const float Edge=Ground::ChannelDistance(X,Z)-Ground::ChannelWidth(Z);
-		const float Cut=TideLow-2.35f+3.7f*Ease((Edge+9.f)/14.f)+.19f*std::sin(.18f*Z+.31f*X);
-		return H+(Cut-H)*(1.f-Ease((Edge-3.f)/47.f));
-	}
 	if(Campaign && Z>248)
     {
         // A dry terrace on the inside of the river bend. The broken
@@ -256,31 +184,14 @@ float Shape(float X, float Z, float H)
         const float Plain=Ease((Z-248.f)/90.f)*Width;
         float Floor=.95f+.13f*std::sin(.07f*X)*std::sin(.035f*Z);
         Floor+=(11.f-Floor)*Ease((Z-548.f)/76.f);
-        const float Spur=std::hypot(std::max(0.f,std::abs(X-KeepX)-31),std::max(0.f,std::abs(Z-KeepZ)-26));
-        Floor+=(TerraceY-Floor)*Ease((40-Spur)/39)*Ease((789-Z)/7);
-        // Wind the headwater around the western farms. Keep the garrison,
-        // postern, siege columns and their shared collision terrace dry.
-        const float Side = Ease((std::abs(X)-192.f)/132.f);
-        const float Roll = 5.6f*std::sin(.013f*X+.007f*Z) + 3.4f*std::sin(.027f*Z-.009f*X)
-                         + 1.1f*std::sin(.043f*X+.025f*Z);
-        const float Meadows = Floor + Side*(10.f+Roll) + .54f*std::sin(.053f*X+.017f*Z);
-        float Valley = H + (Meadows-H)*Ease((Z-248.f)/115.f);
-        const float Distance = Ground::ChannelDistance(X,Z);
-        const float Edge = Distance-Ground::ChannelWidth(Z);
-        const float Channel = TideLow - 2.35f + 3.7f*Ease((Edge+9.f)/14.f)
-                            + .19f*std::sin(.18f*Z+.31f*X);
-        const float Bank = Ease((Edge-3.f)/47.f);
-        Valley += (Channel-Valley)*(1.f-Bank);
-        const float Lane = Ground::Lane(X,Z);
-        Floor -= .098f*(1.f-Ease((Lane-1.65f)/2.35f))*Ease((Z-348.f)/38.f)*Ease((623.f-Z)/36.f);
-        const float Bend = Ease((Distance-20.f)/32.f);
-        return Valley+(Floor-Valley)*Plain*Bend;
+        const float Spur=std::hypot(std::max(0.f,std::abs(X-83)-39),std::max(0.f,std::abs(Z-751)-33));
+        Floor+=(KeepY-Floor)*Ease((42-Spur)/41)*Ease((786-Z)/5);
+        return H+(Floor-H)*Plain;
     }
-	if (Z < FordZ0 - 60.f) return H;
-	const float Wide = std::abs(X), Side = Ease((FordHalf + 26.f + 32.f * Ease((Z - 545.f) / 35.f) - Wide) / 22.f);
+    if (Z < FordZ0 - 60.f) return H;
+	const float Wide = std::abs(X), Side = Ease((FordHalf + 26.f - Wide) / 22.f);
 	// Shingle carried down by the river makes one broad crossing in front of the gate. It never floods over a man's knee.
-	// Under the walls it spreads into a beach that reaches the bank everywhere, or the press at the east wall drowns in the gap.
-	if (Side > 0.f && Z < 660.f) { const float Along = Ease((Z - FordZ0 + 60.f) / 60.f); H += std::max(0.f, FordBed + .16f * std::sin(X * .21f + Z * .07f) * std::sin(Z * .13f) - H) * Side * Along; }
+	if (Side > 0.f && Z < 612.f) { const float Along = Ease((Z - FordZ0 + 60.f) / 60.f); H += std::max(0.f, FordBed + .16f * std::sin(X * .21f + Z * .07f) * std::sin(Z * .13f) - H) * Side * Along; }
 	if (Z < 580.f) return H;
 	const float D = Z - WallZ(X);
 	if (D > 1.1f && D < 14.f && Wide > 16.f && Wide < 158.f)      // the bank that lets archers shoot over the wall, left out behind the two weak lengths
@@ -307,7 +218,7 @@ float Deck(float X, float Z)
 bool InBailey(float X, float Z)
 {
 	const float A = X - KeepX, B = Z - KeepZ, C = std::cos(KeepYaw * Radians), S = std::sin(KeepYaw * Radians);
-	return std::abs(A * C + B * S) < 24.6f * CastleScale() && std::abs(B * C - A * S) < 18.6f * CastleScale();
+	return std::abs(A * C + B * S) < 24.6f * KeepScale && std::abs(B * C - A * S) < 18.6f * KeepScale;
 }
 
 bool Push(float& X, float& Z, float Radius, unsigned Open)

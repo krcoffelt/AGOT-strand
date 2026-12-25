@@ -105,14 +105,8 @@ FSiege::FSiege(FBattle& Battle,int Index,FDragon* A,FDragon* R) : B(Battle),Side
                 // Occupied plots, stairs and both main lanes stay free of reserves.
                 do {
                     int J=RearSlot++;
-                    // Spread reserves across the available courts before filling the next
-                    // rank. Never line them up on the keep's steep earthen ramp.
-                    const int Plot=(J*1879)%(268*115);
-                    X=-160.2f+(Plot%268)*1.2f; Z=645.f+(Plot/268)*1.2f;
+                    X=-161.f+(J%246)*1.31f; Z=645.f+((J/246)%107)*1.32f;
                     if(std::abs(X)<34 || (X<0 && X>-57 && Z<715) || std::abs(Z-735)<3) continue;
-                    if((X>104 && Z<661) || (X>140 && Z>716 && Z<755)) continue;
-                    if(X>0 && Z>671 && HeightAt(X,Z)>11.6f && !Town::InBailey(X,Z)) continue;
-                    if(std::abs(X+60)<5 && std::abs(Z-675)<5) continue;
                     float U=X,V=Z;
                     if(!Town::Push(U,V,.46f,0)) break;
                 } while(RearSlot<100000);
@@ -277,7 +271,7 @@ void FSiege::Advance(int To)
     case 8: Shout("He burned our camp! Get off the walls. He is turning on us all."); break;
     case 9: Shout("Two wings have turned him back. Withdraw! Lead the wounded OUT."); break;
     }
-    B.Emit(EEvent::Charge,B.EarX,HeightAt(B.EarX,B.EarZ)+1.65f,B.EarZ,Side);
+    B.Emit(EEvent::Charge,B.EarX,B.EarY,B.EarZ,Side);
 }
 int FSiege::Lane(float X) const { return std::clamp(int(std::floor((X+63)/14)),0,8); }
 bool FSiege::NearFire(float X,float Z) const
@@ -471,7 +465,7 @@ void FSiege::Front(float Dt)
 {
     if(Stage==1)
     {
-        if(int(Age*2)>Drum) { Drum=float(int(Age*2)); B.Emit(EEvent::Blow,B.EarX,HeightAt(B.EarX,B.EarZ)+1.65f,B.EarZ,0,0); B.Events.back().Met=EMet::Shield; B.Events.back().Strength=.7f; }
+        if(int(Age*2)>Drum) { Drum=float(int(Age*2)); B.Emit(EEvent::Blow,B.EarX,B.EarY,B.EarZ,0,0); B.Events.back().Met=EMet::Shield; B.Events.back().Strength=.7f; }
         Signal+=Dt*(Ready>0?2.2f:1.f);
         if(Signal>=11) Advance(2);
         return;
@@ -689,7 +683,7 @@ void FSiege::Flight(float Dt)
         {
             ++Passes; Passed=false;
             Shout(N==0?"Shadow west! Clear the walk.":N==1?"From the north! Clear the east stalls.":N==2?"From the river! Cover in the west lane.":"Low over the workshops! Into stone cover.");
-            B.Emit(EEvent::Charge,B.EarX,HeightAt(B.EarX,B.EarZ)+1.65f,B.EarZ,1);
+            B.Emit(EEvent::Charge,B.EarX,B.EarY,B.EarZ,1);
         }
         const bool Flame=T>4.2f && T<9.f && !Passed;
         const float Z=845-T*22;
@@ -781,7 +775,7 @@ void FSiege::Step(float Dt)
         const FVec P=At(B,B.Player);
         const bool Outside=Hero==3 ? (Sky[0].At.Z<550 || CoverTime>=10) : Live(B,B.Player) && Safe(P.X,P.Z);
         Exits=int(Broken)+int(Gap)+int(RamWork>=1);
-
+        
         if(Age>15 && (Saved+Lost>=int(People.size()) || Age>110) && (Outside || Rearguard || !InControl))
         { Done=true; B.Winner=Side; }
     }

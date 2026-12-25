@@ -9,7 +9,7 @@
 namespace Strand
 {
 constexpr float CloudBase = 240.f, CloudTop = 470.f, SkyCeiling = 900.f;      // its underside, its highest heads, and the highest a dragon goes
-constexpr float CloudThick = 0.042f;      // how much of the light a metre of full cloud takes. Inside, another dragon is lost to sight at about 90 m
+constexpr float CloudThick = 0.028f;      // how much of the light a metre of full cloud takes. Inside, another dragon is lost to sight at roughly 130 m
 constexpr int CloudNoiseSize = 64;
 
 float CloudAt(const FVec& P, float Time);                              // 0 clear air to 1 full cloud

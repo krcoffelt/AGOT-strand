@@ -9,7 +9,7 @@ if not exist "%EDITOR%" (
     exit /b 1
 )
 if /i "%~1"=="4K" goto uhd
-start "" "%EDITOR%" "%~dp0Strand.uproject" -game -SiegeHero=0 -StrandSeed=948 -windowed -ResX=1920 -ResY=1080 -nosplash -ExecCmds="r.Streaming.PoolSize 3072,r.Streaming.Boost 2"
+start "" "%EDITOR%" "%~dp0Strand.uproject" -game -SiegeHero=0 %* -StrandSeed=948 -windowed -ResX=1920 -ResY=1080 -nosplash -ExecCmds="r.Streaming.PoolSize 3072,r.Streaming.Boost 2"
 exit /b
 
 :uhd

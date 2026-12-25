@@ -72,6 +72,21 @@ class Town(Mesh):
                 if not self.lod:
                     for k in (-1,1):
                         self.box(s*w/2,k*d*.16,z,.18,.18,2.94,OAK)
+                # Diagonal braces, alternating direction by bay.
+                for k in (-1,1):
+                    x=s*(w/2+.104)
+                    a,b=k*.16*d,k*.04*d
+                    self.face(OAK,(x,a,z+.17),(x,a+.16,z+.17),(x,b+.16,z+2.85),(x,b,z+2.85))
+                if floor and variant in (0,2,3):
+                    self.box(0,s*(d/2+.16),z-.06,w+.42,.43,.28,OAK)
+                    for i in range(-3,4):
+                        self.box(i*w*.14,s*(d/2+.12),z-.4,.2,.56,.38,WOOD)
+            if floor==0 and variant in (1,3,4):
+                for k in range(5):
+                    a=w*.24+(k-2.5)*.47
+                    self.face(RED if k%2 else OCHRE,(a,-d/2,2.86),(a+.47,-d/2,2.86),
+                              (a+.47,-d/2-1.25,2.24),(a,-d/2-1.25,2.24))
+                self.box(w*.24,-d/2-1.25,2.18,2.58,.09,.1,OAK)
         eaves = levels*2.94+.55
         self.box(0,0,eaves-.2,w+.3,d+.3,.22,OAK)
         self.roof(w,d,eaves,w*r.uniform(.52,.79),roof,plaster)
@@ -109,8 +124,19 @@ class Town(Mesh):
                 self.box(*circle(i,radius+.22,h),radius*.26,radius*.26,1.52,STONE)
                 self.box(*circle(i,radius+.22,h+1.43),radius*.29,radius*.29,.17,STONE)
             if pointed:
-                self.face(SLATE,circle(i,radius+.91,h+.15),circle(i+1,radius+.91,h+.15),
-                          (x,y,z+h+radius*2.17))
+                # Flared bellcast eaves, a break in pitch and projecting slate courses.
+                rings = [(radius+.92,h+.15),(radius*.84,h+radius*.28),
+                         (radius*.53,h+radius*.92),(radius*.57,h+radius*.92),
+                         (radius*.22,h+radius*1.64),(.15,h+radius*2.17)]
+                for j,((a,t),(b,u)) in enumerate(zip(rings,rings[1:])):
+                    self.face(SLATE,circle(i,a,t),circle(i+1,a,t),circle(i+1,b,u),circle(i,b,u),
+                              tone=.7+.05*((j+2*i)%7))
+                if i%2==0:
+                    self.box(*circle(i,radius+.21,h-.85),.21,.21,1.06,OAK)
+                    for j in range(3):
+                        self.face(WOOD,circle(i,radius+.61,h-.95+j*.24),
+                                  circle(i+1,radius+.61,h-.95+j*.24),
+                                  circle(i+1,radius+.61,h-.73+j*.24),circle(i,radius+.61,h-.73+j*.24))
             for j in ([h-5,h-11] if h>15 else [h-5]):
                 if i%2: continue
                 for l,r,base,top,mat,depth in [(.18,.82,0,1.97,STONE,.105),(.32,.68,.11,1.74,DARK,.16)]:
@@ -158,22 +184,121 @@ class Town(Mesh):
         self.box(0,0,-2,25,28,27,STONE)
         self.box(0,0,23,26.7,29.7,2,STONE)
         self.roof(24,27,25,9,SLATE,STONE)
+        self.hall()
+
+    def lancet(self, centre, wall, floor, side=False):
+        # Work in the facade plane so the jambs and drip mould wrap the corners.
+        def p(u, depth, h):
+            depth *= -1 if wall>0 else 1
+            return (wall+depth,centre+u,floor+h) if side else (centre+u,wall+depth,floor+h)
+        def post(u, w, z, height, d, style):
+            x,y,z = p(u,-d/3,z)
+            self.box(x,y,z,d if side else w,w if side else d,height,style)
+        post(0,1.58,0,3.15,.09,DARK)
+        post(0,.115,0,3.8,.26,LIME)
+        post(0,1.62,2.3,.14,.28,STONE)
+        post(0,2.48,-.28,.29,.68,STONE)
         for s in (-1,1):
-            for j in range(-2,3):
-                self.box(j*3.7,s*14,16,1.35,.17,4,DARK)
-                self.box(s*12.5,j*4,16,.17,1.35,4,DARK)
+            for j in range(6):
+                post(s*.91,.29,j*.53,.515,.36+.06*(j%2),STONE)
+            for j in range(5):
+                def curve(k,w):
+                    t=k/5
+                    return p(s*((.78+w)*(1-t**1.85)),-.29-w*.16,3.15+(1.32+w)*t)
+                self.face(DARK,p(0,-.08,3.14),curve(j,0),curve(j+1,0))
+                self.face(STONE,curve(j,0),curve(j,.31),curve(j+1,.31),curve(j+1,0),tone=.75+.06*j)
+
+    def ivy(self, x, y, top, seed):
+        r = Random(seed)
+        for stem in range(10):
+            a,depth = x+r.uniform(-1.4,1.4), y-r.uniform(.04,.19)
+            for k in range(r.randint(7,28)):
+                a+=r.uniform(-.12,.12)
+                b = top-.19*k
+                w = r.uniform(.12,.29)
+                self.face(TEAL,(a-w,depth,b),(a,depth,b+w*.84),
+                          (a+w,depth,b),(a,depth-.12,b-1.38*w),tone=r.uniform(.37,.95))
+
+    def hall(self):
+        for s in (-1,1):
+            # Deep offsets, with quoins on the exposed front corners.
+            for k in range(19):
+                self.box(s*12.28,-13.74,.11+1.19*k,1.03+.57*(k%2),
+                         1.47-.54*(k%2),1.14,STONE,.78+.06*(k%4))
+            if s<0:
+                for z in (8.2,14,22.5):
+                    self.box(0,0,z,25.66,28.66,.38,STONE)
             self.tower(s*12,12,0,4.9,31,True)
-            # Clear decks for the engines on the front towers. Banners stand on the outer rim.
             self.tower(s*12,-10,0,4,27,False)
             self.banner(s*15.6,-10,27,RED)
             self.box(s*8,-21.51,2,2,.3,7,RED)
+            for j in range(-1,2):
+                self.lancet(4.1*j,s*12.5,15.4,True)
+                self.lancet(4.1*j,s*12.5,9,True)
+            for j in (-6.15,-2.05,2.05,6.15):
+                self.box(s*12.6,j,-1,1.31,.83,23.6,STONE)
+            for j in range(-2,3):
+                self.lancet(3.62*j,s*14,15.5)
+                self.lancet(3.62*j,s*14,9.05)
+            for j in range(-3,3):
+                x = 3.62*(j+.5)
+                self.box(x,s*14,-1,1.07,1.74,10,STONE)
+                self.box(x,s*14,9,.81,1.29,13.65,STONE)
+                for k in range(3):
+                    self.box(x+(k-1)*1.2,s*14,21.66,.42,1.08,1.5,STONE)
+        self.ivy(-5,-14.02,14,141)
+        self.ivy(10,-21.45,9,382)
+        self.ivy(-16,-21.45,8,724)
+        # Traceried wheel on the gable above the engine decks.
+        for j in range(24):
+            def rim(k,r):
+                return (r*cos(tau*k/24),-14.16,28.25+r*sin(tau*k/24))
+            self.face(DARK,(0,-14.16,28.25),rim(j,1.84),rim(j+1,1.84))
+            self.face(STONE,rim(j,1.84),rim(j,2.19),rim(j+1,2.19),rim(j+1,1.84))
+            if j%3==0:
+                self.face(LIME,(0,-14.25,28.25),rim(j-.18,1.84),rim(j+.18,1.84))
         self.arch(0,-22,4.15,2.86,1)
         for s in (-1,1):
             self.box(3.17*s,-21.6,-4,.71,.92,8.2,STONE)
-            for j in range(-2,3):
-                self.box(j*3.7,s*14.16,16,.13,.22,4,STONE)
-                self.box(j*3.7,s*14.16,15.68,2.22,.54,.35,STONE)
-                self.box(j*3.7,s*14.16,20,2.22,.54,.35,STONE)
+
+
+    def cask(self,x,y,z):
+        # Staves bulge about the middle. A pair of iron hoops at each end.
+        def p(k,r,h):
+            return (x+r*cos(k*pi/6), y+r*sin(k*pi/6), z+h)
+        for i in range(12):
+            for low,high,r,t in [(0,.52,.32,.39),(.52,1.04,.39,.32)]:
+                self.face(WOOD,p(i,r,low),p(i+1,r,low),p(i+1,t,high),p(i,t,high),tone=.68+.08*(i%5))
+            for h in (.06,.28,.72,.94):
+                r=.346+.13*min(h,1-h)
+                self.face(DARK,p(i,r,h),p(i+1,r,h),p(i+1,r,h+.048),p(i,r,h+.048))
+            self.face(OAK,p(i,.32,1.04),p(i+1,.32,1.04),(x,y,z+1.04))
+
+    def barrels(self):
+        for x,y in [(-.51,-.3),(.31,-.33),(.04,.46)]:
+            self.cask(x,y,-.07)
+
+    def cart(self):
+        self.box(0,0,.51,2.29,.18,.18,OAK)
+        for i in range(8):
+            self.box(0,.15*(2*i-7),.72,1.56,.28,.1,WOOD)
+        for s in (-1,1):
+            for y in (-1,0,1):
+                self.box(s*.72,y,.68,.12,.11,.82,OAK)
+            for h in (.85,1.11,1.37):
+                self.box(s*.79,0,h,.08,2.4,.2,WOOD)
+                self.box(0,-1.15,h,1.55,.09,.2,WOOD)
+            self.box(s*.52,1.18,.57,.11,4.32,.14,OAK)
+            def wheel(k,r,d):
+                return (s*(1+d),r*cos(k*pi/10),.61+r*sin(k*pi/10))
+            for k in range(20):
+                for d in (-.07,.07):
+                    self.face(WOOD,wheel(k,.54,d),wheel(k,.65,d),wheel(k+1,.65,d),wheel(k+1,.54,d))
+                self.face(DARK,wheel(k,.65,-.07),wheel(k,.65,.07),wheel(k+1,.65,.07),wheel(k+1,.65,-.07))
+                if k%2==0:
+                    self.face(OAK,wheel(k-.42,.09,0),wheel(k-.17,.55,0),wheel(k+.17,.55,0),wheel(k+.42,.09,0))
+        self.cask(-.21,-.61,.82)
+        self.cask(.22,.24,.82)
 
     def gateway(self, y, half, spring, depth, side):
         # A curtain wall with an arched passage at ground level.
@@ -294,7 +419,7 @@ if __name__ == '__main__':
         m = Town(0)
         m.home(i)
         print('house',i,m.save('home'+str(i)))
-    for name in ['keep','gate','wall','tower','redstall','bluestall','gateleaf','keepleaf','breach','wreck']:
+    for name in ['cart','barrels','keep','gate','wall','tower','redstall','bluestall','gateleaf','keepleaf','breach','wreck']:
         m = Town(0)
         if name == 'tower':
             m.tower(0,0,0,4,11,True)

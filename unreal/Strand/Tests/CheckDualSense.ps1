@@ -17,7 +17,7 @@ if (!$Log) {
     $settings = (Get-Content -LiteralPath "$root\Config\Battle4K.txt" -Raw).Trim()
     $options = @('-game','-unattended','-RenderOffscreen','-nosound','-nosplash','-windowed',
         '-ResX=1600','-ResY=900','-benchmark','-benchmarkseconds=8','-fps=30',
-        '-ModelContextProtocolPort=17695','-StrandSeed=948','-StrandMelee=3','-StrandThirdPerson',
+        '-ModelContextProtocolPort=17695','-StrandSeed=948','-StrandField','-StrandMelee=3','-StrandThirdPerson',
         '-StrandPadTest',"-abslog=$Log","-ExecCmds=$settings,t.MaxFPS 0")
     & $Editor $game @options | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Unreal failed. See $Log" }

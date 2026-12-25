@@ -43,9 +43,28 @@ int main(int ArgC, char** ArgV)
 		CHECK(Burned == Before - B.Alive[1] && B.Alive[1] < Before);
 		CHECK(B.GiveOrder(EOrder::Charge, 1, B.Companies.back().X, B.Companies.back().Z) > 0);
 	}
-	{      // a player arrow flown flat at a man thirty metres away
-		FBattle B(2, 0.1f); int V = -1; for (int I = 0; I < B.Count; ++I) if (B.Side[I] == 1 && (V < 0 || B.X[I] < B.X[V])) V = I;
-		B.Shoot(B.X[V] - 30.f, B.Y[V] + 1.5f, B.Z[V], 85.f, 1.2f, 0.f, 0, 2.f, true); bool bHit = false; for (int I = 0; I < 60; ++I) { B.Step(1.f / 60); for (const FBattleEvent& E : B.Events) bHit |= E.Type == EEvent::PlayerArrow; B.Events.clear(); } CHECK(bHit); CHECK(B.PlayerKills == 1);
+	{      // A 30 m shot across open ground. The westernmost defender
+        // can be behind the town wall, or on the far side of a bridge pier.
+        FBattle B(2, 0.1f);
+        int V = -1;
+        for (int I=0; I<B.Count; ++I)
+            if (B.Side[I]==1 && B.Z[I]<500.f && B.X[I]<-10.f && (V<0 || B.X[I]<B.X[V])) V=I;
+        CHECK(V>=0);
+        if (V<0) return 1;
+		// The shoulder rises above the target. Start at the shooter's
+        // eye height and compensate gravity over the actual flight time.
+        const float StartX=B.X[V]-30.f, StartY=HeightAt(StartX,B.Z[V])+1.5f, Time=30.f/85.f;
+        const float Up=(B.Y[V]+1.3f-StartY)/Time+.5f*Gravity*Time;
+        B.Shoot(StartX,StartY,B.Z[V],85.f,Up,0.f,0,2.f,true);
+        bool bHit=false;
+        for (int I=0; I<60; ++I)
+        {
+            B.Step(1.f/60);
+            for (const FBattleEvent& E : B.Events) bHit |= E.Type==EEvent::PlayerArrow;
+            B.Events.clear();
+        }
+        CHECK(bHit);
+        CHECK(B.PlayerKills==1);
 	}
 	{      // the player can be hurt
 		FBattle B(3, 0.1f); float Harm = 0; B.OnPlayerHit = [&](float D, float, float) { Harm += D; return EBlow::Landed; }; for (int I = 0; I < 60 * 60; ++I) { const FCompany& U = B.Companies.back(); (void)U; int E = -1; for (int K = 0; K < B.Count; ++K) if (B.Side[K] == 1 && B.Arm[K] != Bow && B.Dead[K] == 0.f) { E = K; break; } if (E < 0) break; B.PlacePlayer(B.X[E] - 1.f, B.Z[E], 0); B.Step(1.f / 60); B.Events.clear(); } CHECK(Harm > 0);

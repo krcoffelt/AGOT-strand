@@ -4,7 +4,6 @@
 #include "Core/StrandSim.h"
 #include "StrandAssets.h"
 #include "StrandMeadow.h"
-#include "StrandTownKit.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
@@ -36,14 +35,14 @@ constexpr FForm Forms[] = {
 	{TEXT("tor"), TEXT("M_FieldSlate"), 950, .061f, .019f, true},
 	{TEXT("slab"), TEXT("M_FieldSlate"), 740, .055f, .019f, true},
 	{TEXT("shingle"), TEXT("M_FieldSlate"), 57, .28f, .092f, false},
-	{TEXT("marram"), TEXT("M_FieldMarram"), 170, .11f, .042f, false},
+	{TEXT("marram"), TEXT("M_FieldMarram"), 105, .11f, .042f, false},
 	{TEXT("gorse"), TEXT("M_FieldGorse"), 240, .12f, .038f, true},
-	{TEXT("sward"), TEXT("M_FieldMarram"), 460, .21f, .083f, false},
+	{TEXT("sward"), TEXT("M_FieldMarram"), 268, .21f, .083f, false},
 	{TEXT("heather"), TEXT("M_FieldHeather"), 290, .16f, .059f, false},
 	{TEXT("fern"), TEXT("M_FieldFern"), 42, .088f, 0, true, 2},
 	{TEXT("bramble"), TEXT("M_FieldBramble"), 63, 0, 0, true, 1},
-	{TEXT("fescue"), TEXT("M_FieldMarram"), 70, .17f, .092f, false},
-	{TEXT("oats"), TEXT("M_FieldMarram"), 110, .15f, .066f, false},
+	{TEXT("fescue"), TEXT("M_FieldMarram"), 47, .17f, .092f, false},
+	{TEXT("oats"), TEXT("M_FieldMarram"), 68, .15f, .066f, false},
 	{TEXT("daisies"), TEXT("M_FieldMarram"), 44, .18f, .083f, false},
 };
 static_assert(UE_ARRAY_COUNT(Forms) == int(EKind::Count) + int(EStand::Count));
@@ -236,7 +235,7 @@ void MarketTown(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, StrandField::F
 {
 	const TCHAR* Kit[] = {TEXT("home0"), TEXT("home1"), TEXT("home2"), TEXT("home3"),
 		TEXT("home4"), TEXT("home5"), TEXT("keep"), TEXT("gate"), TEXT("wall"),
-		TEXT("tower"), TEXT("redstall"), TEXT("bluestall")};
+		TEXT("tower"), TEXT("redstall"), TEXT("bluestall"), TEXT("cart"), TEXT("barrels")};
 	static_assert(int(UE_ARRAY_COUNT(Kit)) == int(Town::GateDoors), "One mesh for each kind of building");
 	auto* Material = StrandAssets::Material(TEXT("M_FieldTown"));
 	auto Load = [&](const TCHAR* Name)
@@ -281,7 +280,6 @@ void MarketTown(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, StrandField::F
 			Houses.push_back({FVec{P.X,P.Y,P.Z}, 5.6f*P.Scale, 3.8f*P.Scale, FMath::Atan2(-FMath::Cos(Turn),-FMath::Sin(Turn)), Eaves[P.Kind]*P.Scale, Ridge[P.Kind]*P.Scale});
 		}
 		const FTransform At(FRotator(0,P.Yaw,0),ToUnreal(P.X,P.Y,P.Z),FVector(P.Scale));
-		if (P.Kind >= Town::Cart) continue;
 		if (P.Portal < 0) { Layout[P.Kind].Add(At); continue; }
 		auto& Door = Gates.Doors[P.Portal];
 		if (P.Kind == Town::Wall)
@@ -341,9 +339,8 @@ void FGates::Show(const FBattle& Battle, float Dt)
 void Open(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, FGates& Gates)
 {
 	BuildRanges(Owner, Keep);
-	if (!StoneTown(Owner, Keep, Gates, Houses)) MarketTown(Owner, Keep, Gates);
-	if (!StoneBridge(Owner, Keep)) BridgeStone(Owner, Keep);
-	WarCamp(Owner, Keep);
+	MarketTown(Owner, Keep, Gates);
+	BridgeStone(Owner, Keep);
 	TArray<FTransform> Groups[UE_ARRAY_COUNT(Forms)];
 	FRandomStream Rand(8512);
 	auto Plant = [&](EKind Kind, float X, float Z, float Scale, float Yaw,
@@ -367,14 +364,6 @@ void Open(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, FGates& Gates)
 			const float Edge = FMath::Abs(Bend)+Fray;
 			if (Edge < .74f) return;
 			Scale *= .23f+.77f*FMath::SmoothStep(.76f,2.38f,Edge);
-		}
-		// Boots thin the meadow before they bare it: fewer tufts first, then short ones, then none.
-		if (Kind > EKind::Shingle)
-		{
-			const float Worn = Ground::Trodden(X,Z);
-			if (Worn > .12f+.8f*FMath::Frac(FMath::Abs(FMath::Sin(X*12.9898f+Z*78.233f))*43758.5f)) return;
-			Scale *= 1.f-.35f*Worn;
-			HeightScale *= 1.f-.55f*Worn;
 		}
 		const float Y = EarthAt(X, Z);
 		FQuat Turn = FRotator(0, Yaw, 0).Quaternion();
@@ -464,7 +453,18 @@ void Open(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, FGates& Gates)
 
 	// Short blades fill gaps between the larger clumps when the camera is on
 	// foot. Seed heads, flowers and scrub come in colonies rather than confetti.
-	FRandomStream MeadowRand(782);
+	// Discontinuous hedge banks at the sides of the meadow, with
+    // gaps for the approach road and for infantry crossing the field.
+    FRandomStream Hedge(139);
+    for (int S : {-1,1}) for (int J=0; J<680; ++J)
+    {
+        const float Z=-386.f+J*.62f;
+        const float X=S*(262.f+12.f*FMath::Sin(.027f*Z)+.083f*Z)+Hedge.FRandRange(-.85f,.85f);
+        if (RoadDistance(X,Z)<11.f || EarthAt(X,Z)<1.75f || FMath::Sin(.085f*Z+S)<-.83f) continue;
+        Plant(J%4 ? EKind::Bramble : EKind::Gorse,X,Z,Hedge.FRandRange(.9f,1.73f),Hedge.FRand()*360.f,1.16f);
+        Plant(EKind::Marram,X-1.8f*S,Z,1.27f,Hedge.FRand()*360.f,1.54f,EStand::WildOats);
+    }
+    FRandomStream MeadowRand(782);
 	for (int I=0; I<48500; ++I)
 	{
 		const float CX = MeadowRand.FRandRange(-365,365), CZ = MeadowRand.FRandRange(-386,188);
@@ -485,7 +485,8 @@ void Open(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, FGates& Gates)
 			const float X = CX+D, Z = CZ+D*Tilt+MeadowRand.FRandRange(-1.18f,1.18f);
 			if (FMath::Abs(X)<6.f || EarthAt(X,Z)<TideHigh-.25f) continue;
 			const float Size = MeadowRand.FRandRange(.74f,1.31f);
-			const float Mown = .55f+.39f*Density+.13f*FMath::Sin(X*.66f+Z*.35f);
+			const float Meadow=FMath::SmoothStep(13.f,64.f,RoadDistance(X,Z));
+            const float Mown = (.52f+.54f*Density+.17f*FMath::Sin(X*.66f+Z*.35f))*(.67f+.84f*Meadow);
 			Plant(EKind::Marram,X,Z,Size,MeadowRand.FRand()*360,Mown,Stand);
 		}
 		if (I%6 == 0 && Bank > -.14f && Water > .5f)
@@ -499,46 +500,6 @@ void Open(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, FGates& Gates)
 			const float Size = MeadowRand.FRandRange(.37f,1.15f);
 			Plant(EKind::Shingle,CX,CZ,Size,MeadowRand.FRand()*360);
 		}
-	}
-
-	// The same meadow goes on over the flood land, up to the walls and between the houses, wherever feet have left it alone.
-	FRandomStream GateRand(4417);
-	auto Bare = [](float X, float Z)
-	{
-		const float H = EarthAt(X,Z);
-		if (Town::IsSiege() && Z > 310.f)
-		{
-			if (H < TideLow+.13f || Ground::Lane(X,Z)<2.45f) return true;
-		}
-		else if (H < 1.f || (FMath::Abs(X) < 6.f && Z < 590.f) || Ground::Standing(X,Z) > .2f) return true;
-		if (Z < 594.f || FMath::Abs(X) > 172.f) return false;
-		if ((Z > 634.f && Z < 792.f && FMath::Abs(X) < 167.f && Ground::Street(X,Z) < 6.f) || Town::InBailey(X,Z)) return true;
-		return Town::Near(X,Z) && Town::Push(X,Z,.45f,0);
-	};
-	for (int I=0; I<150000; ++I)
-	{
-		const float X = GateRand.FRandRange(-420,420), Z = GateRand.FRandRange(195,810);
-		const float Bank = FMath::PerlinNoise2D(FVector2D((X+26*FMath::Sin(Z*.044f))*.011f,(Z+13*FMath::Sin(X*.065f))*.031f)) +
-			.44f*FMath::PerlinNoise2D(FVector2D(X*.08f,Z*.095f));
-		const bool Slope = Z > 590.f;
-		if (Bank + (Slope ? .4f : .16f) < GateRand.FRandRange(-.05f,.44f) || Bare(X,Z)) continue;
-		const float Pick = GateRand.FRand();
-		Plant(Pick < .05f ? EKind::Heather : Pick < .07f && Slope ? EKind::Gorse : EKind::Sward, X, Z,
-			GateRand.FRandRange(.7f,1.35f)*(Slope ? 1.f : .84f), GateRand.FRand()*360, GateRand.FRandRange(.38f,.72f));
-	}
-	for (int I=0; I<42000; ++I)
-	{
-		const float CX = GateRand.FRandRange(-270,270), CZ = GateRand.FRandRange(195,800);
-		const float Bank = FMath::PerlinNoise2D(FVector2D(CX*.037f,CZ*.061f)) + .48f*FMath::PerlinNoise2D(FVector2D(CX*.126f,CZ*.174f));
-		const float Density = FMath::SmoothStep(-.54f,.41f,Bank), U = GateRand.FRand();
-		const EStand Stand = U < .05f ? EStand::Daisies : U < .25f ? EStand::WildOats : EStand::Fescue;
-		for (int J=0, Count=FMath::RoundToInt(2.5f+6.f*Density); J<Count; ++J)
-		{
-			const float X = CX+GateRand.FRandRange(-2.6f,2.6f), Z = CZ+GateRand.FRandRange(-1.6f,1.6f);
-			if (Bare(X,Z)) continue;
-			Plant(EKind::Marram,X,Z,GateRand.FRandRange(.7f,1.25f),GateRand.FRand()*360,.5f+.36f*Density,Stand);
-		}
-		if (Bank < -.2f && EarthAt(CX,CZ) > 1.f) Plant(EKind::Shingle,CX,CZ,GateRand.FRandRange(.35f,1.f),GateRand.FRand()*360);
 	}
 
 	// Chips gather in the wheel ruts. Taller herbs survive along the two verges.
@@ -679,7 +640,7 @@ void Open(AActor* Owner, TArray<TObjectPtr<UObject>>& Keep, FGates& Gates)
 		int32 Still=1;
 		FParse::Value(FCommandLine::Get(),TEXT("StrandStill="),Still);
 		if (Still) C->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Static;
-		C->AddInstances(Groups[K], false, true); C->ComponentTags.Add(TEXT("Plant"));
+		C->AddInstances(Groups[K], false, true);
 		C->RegisterComponent();
 		UE_LOG(LogTemp, Display, TEXT("StrandField: %d %s"), Groups[K].Num(), Form.File);
 	}

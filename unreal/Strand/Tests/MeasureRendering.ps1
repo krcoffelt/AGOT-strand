@@ -43,7 +43,7 @@ foreach ($hero in 3,4) {
     if (Test-Path -LiteralPath $shot) { Copy-Item -LiteralPath $shot -Destination $backup }
     $start = Get-Date
     try {
-        & $Editor $game @run "-StrandMelee=$hero" "-StrandDemo=$hero" "-abslog=$log" | Out-Null
+        & $Editor $game @run "-StrandField" "-StrandMelee=$hero" "-StrandDemo=$hero" "-abslog=$log" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Unreal failed. See $log" }
         $lines = Get-Content -LiteralPath $log
         $stats = $lines | Select-String 'StrandDemo: (hero|average ms|render scale)'

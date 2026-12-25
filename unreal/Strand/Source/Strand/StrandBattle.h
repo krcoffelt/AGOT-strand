@@ -16,6 +16,7 @@
 #include "StrandSound.h"
 #include "StrandTroupe.h"
 #include "StrandMounts.h"
+#include "Core/StrandTour.h"
 #include "Core/StrandSiege.h"
 #include "StrandBattle.generated.h"
 
@@ -79,18 +80,17 @@ public:
 	float CaptionLeft = 0;
 	bool IsDemo() const { return bDemo; }
 	bool IsMelee() const { return bMelee; }
-	bool AwaitingControl() const { return bAwaitControl; }
+	float TimeInBattle() const { return Sim ? Sim->Time-EntryTime : 0.f; }
+    bool AwaitingControl() const { return bAwaitControl; }
 	bool FirstPerson() const { return bFirstPerson; }
 	const UCameraComponent* View() const { return Camera; }
 	bool InspectingMount() const { return bOrbit && Phase == EStrandPhase::Playing; }
 	void ToggleView() { bFirstPerson = !bFirstPerson; bSnap = true; }
 	bool Grounded() const { return bBeasts && Dragons[Hero().Side] && Dragons[Hero().Side]->bGrounded; }
 	bool CanBite() const { return bBeasts; }
-	const class FStrandCavalry* Horse() const { return Cavalry.Get(); }
 	int32 Falls() const { return Fighter ? Fighter->Falls : DragonFalls; }
 
 private:
-	friend class FStrandCavalry; TSharedPtr<class FStrandCavalry> Cavalry;      // horses and riders, StrandCavalry.cpp
 	friend class FStrandScorpions; TSharedPtr<class FStrandScorpions> Scorpions;      // on the castle, StrandScorpions.cpp
 	bool bMenuShot=false;
 	bool bOrbit = false;
@@ -99,8 +99,6 @@ private:
 	Strand::EOrder SpokenOrder = Strand::EOrder::None;
 	void Muster();
 	void BuildField();
-    bool bMapPreview=false, bPlanWalk=false;
-    int32 PlanFrame=0;
 	void BuildArmies();
     TUniquePtr<Strand::FSiege> Story;
     FStrandPool Props[24], ExtraMount[2][3];
@@ -144,6 +142,7 @@ private:
 	int32 MotionFrame=0;
 	float BlockLoad=0.f, StrikeLoad=0.f;
 	int32 EntryFrames=0;
+    float EntryTime=0.f;
 	bool AddCrowd(const FString& Files, UMaterialInstanceDynamic* Material, const FStrandRig& Rig, float Share);
 	void BuildHeads();
 	void ShowSoldier(int32 Crowd, int32 Lod, const FVector& At, float Yaw, float RowA, float RowB, float Blend, float Seed, float Hurt, int32 Who);
@@ -173,7 +172,8 @@ private:
 	FVector Eye = FVector::ZeroVector;
 	Strand::FResponse Stroke[2], Tempo[2], MouthOpen[2], Lens, CameraKick, CameraBob, CameraSide;
 	float LastJolt=0.f, GroundView=0.f;
-	void Demo(float Dt); void FlyDemo(Strand::FHeroInput& In, float Dt); void ShowRider(Strand::FHeroInput& In, float Dt, const FString& Show); void WatchView(Strand::FVec& Want, Strand::FVec& Look, float& Fov, const FString& What); int32 DemoPrey = -1; float DemoAway = 0; bool bDemo = false; int32 DemoHero = -1; float DemoClock = 0, DemoShot = 0; TArray<float> DemoFrames; double DemoCost[8] = {};
+	Strand::FTourPass TourPass;
+	void Demo(float Dt); bool bDemo = false, bDetachedView = false; int32 DemoHero = -1; float DemoClock = 0, DemoShot = 0, ReviewFire = 0; int32 ReviewFrame = -1; TArray<float> DemoFrames; double DemoCost[8] = {};
 	double ResolutionSum=0;
 	float MinResolution=100, MaxResolution=0; bool bDemoProfiled = false;      // unattended runs, see Demo()
 };

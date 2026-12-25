@@ -1,5 +1,64 @@
 # First Tumbleton · environment status
 
+## 24 December 2026 - Next build checklist
+
+**Planned work from the playtest.** Older models appeared during play. Start by confirming which build each contributor ran. The issues below still need verification on the shared build.
+
+### Establish a shared build
+
+- [ ] Compare revisions, local changes, baked assets and launchers. Preserve both contributors' work and flag competing versions for review before merging.
+- [ ] Record the agreed revision, asset sources, build steps and starting scene. Have both contributors launch the same scenario and compare the models.
+- [ ] Reproduce each report. Record the launcher, role, camera, input device and trigger, including anything that only happens in one build.
+
+### 1. Controls, visibility and collisions
+
+- [ ] Reproduce the PS5 controller losing input until the mouse moves. Check focus, menus, pause and device switching. Trace unexpected interruptions to the game, editor, saves or background activity.
+- [ ] Verify the documented Circle binding on a grounded dragon and show the active takeoff control in the game.
+- [ ] Check camera angles where the player disappears. Keep the rider's gear attached and clear of the dragon, and prevent wings from crossing, vanishing or folding incorrectly in flight.
+- [ ] Investigate dragons getting trapped inside buildings and fallen soldiers popping upward when the player runs past.
+- [ ] Fix the archer's arm passing through the chest at the start of a draw. Align the bow, arrow path, reticle and impact in first and third person.
+
+### 2. Dragon flight and combat
+
+- [ ] Ease into fire breath and tune its shape, intensity and duration. Check how flames spread and smoke dissipates on the ground from both ground and flight views.
+- [ ] Check that AI dragons aim at enemies and structures. Keep deliberate attacks on terrain available to the player.
+- [ ] Give wingbeats a sense of air resistance. Check the rig and animation blends in flight and on land before changing leg proportions.
+- [ ] Aim bites toward the player's target. Test biting down at nearby soldiers and timing a pass at another dragon's neck. Match hits and misses to visible contact.
+
+### 3. Battle start and soldier behavior
+
+- [ ] Check the wait for input on each launcher. Once play begins, have attackers advance on the castle automatically and make the start clear to the player.
+- [ ] Break up square formations and thin out crowded areas. Place soldiers by role and terrain, including defenders on walls and towers. Reuse existing equipment variants, including soldiers without shields.
+- [ ] Test enemy reactions up close, within sight and outside awareness. Have allies make room for a player moving through the ranks on foot.
+- [ ] Vary running strides, smooth limb transitions and center ladders over their carriers' hands.
+
+### 4. Scenery and movement
+
+- [ ] Soften distant scenery with fog, vary grass and city surfaces, and review ridge tree density and shadows in the latest captures.
+- [ ] Preserve first-person movement and archer zoom. If testing sprint blur, keep it subtle and let players reduce or disable it.
+
+#### Performance ideas to test in the active battle area
+
+**Goal.** Keep the fight sharp and frame times steady on foot and in flight. Compare these options before choosing a battle boundary or changing how the battle progresses.
+
+- [ ] **Compare a circle and a square around the active fight.** Use the highest detail near the player and current objective. Step down model detail, foliage, shadows and effects toward the perimeter. Skip distant scenery that cannot be seen. Check that targets stay readable from the air and through archer zoom.
+- [ ] **Test a soft flight boundary.** Warn the rider as the dragon nears the edge. If it keeps flying outward, guide it into a gradual banking turn back toward the battle. Leave room to turn at full speed and return steering to the rider as soon as the dragon heads back.
+- [ ] **Blend the distant landscape.** Try light distance blur, fog, cloud cover or slightly darker terrain to soften changes in detail. Measure the cost of each effect separately and keep enemies and landmarks visible.
+- [ ] **Try rendering by battle stage.** Start with preparation at the encampment, then shift detail to the approach and siege. Once inside the castle, skip exterior areas hidden by walls. Keep views through gates and windows and from the battlements. Load the next area before the player reaches it, and test turning back or taking flight.
+- [ ] **Compare with the current build.** Repeat the same route and battle seed for each option. Record CPU and GPU frame times and the slowest 1% of frames. Compare matching views for lost detail, sudden scenery changes and stutters, especially on fast flyovers and at the castle gate.
+
+### 5. Optional ideas to evaluate after fixes
+
+- [ ] Improve first-person arrow visibility without enlarging hitboxes. Try gradual sway after a prolonged full draw and check accessibility.
+- [ ] Explore stronger arrows for consecutive accurate shots or headshots, plus flame arrows. Define the trigger, feedback and limits for each.
+- [ ] Assess claw grabs against soldiers and claw attacks against dragons. Check controls, animation, collision, release and balance.
+
+### Next playtest
+
+- [ ] Switch between PS5 and keyboard/mouse during menus, pause, role changes, movement, aiming, flight and attacks. Verify control returns without a mouse click.
+- [ ] Replay the castle advance, crowd reactions, building collisions, dragon combat and archery in both camera views. Measure frame rate with large armies, foliage and fire on screen.
+- [ ] Record confirmed causes, changes, test results and open decisions. Add repeatable tests where practical and flag anything still needing an in-game check.
+
 ## Infantry at Stone Bridge
 
 [Start as Alys](Play-Melee.cmd) or [watch the four first-person exchanges](../../outputs/Tumbleton/Dragons/Steel-and-impact.mp4). The launcher opens a 1920 by 1080 window and uses seed 948 to start within reach of the shield line. It requests a 3 GiB texture streaming pool. The battle waits for input. Press **Enter** to begin or hold **C** to inspect faces and gear. Use **WASD** to move, left mouse to strike, right mouse to guard and **Space** to dodge. The silent recording uses scripted input at 1600 by 900 and a fixed 30 Hz timestep. Alys, Ellyn, Pate and Wat each enter a fresh 21,000-soldier battle at 95 seconds. This recording predates the final adjustment to attack selection. The live build also excludes swings interrupted before their first visible frame when choosing the next attack.

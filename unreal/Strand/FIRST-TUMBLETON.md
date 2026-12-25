@@ -2,6 +2,8 @@
 
 [Open the gallery](Saved/FirstTumbleton/index.html) · [Watch the crossing](Saved/FirstTumbleton/Crossing.mp4) · [Read the verification report](Saved/FirstTumbleton/Verification.md)
 
+[Next build checklist](TUMBLETON_STATUS.md) · 24 December 2026
+
 ## Playing on Windows
 
 Run **Play-Tumbleton.cmd** to choose a fighter. Play-Melee starts immediately with Jeyne. Play-4K starts on Ashwing. Play-Field uses the old bridge battle. The launchers use the local Development Editor build, require UE 5.9 and read UE_5_9_ROOT if set. The default project starts the siege even without the launchers.

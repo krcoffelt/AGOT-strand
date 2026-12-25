@@ -138,16 +138,8 @@ void AStrandBattle::BuildSiege()
     const TCHAR* Pieces[]={TEXT("ladder"),TEXT("steps"),TEXT("walk"),TEXT("ram"),TEXT("horse"),TEXT("leg"),TEXT("shelter"),TEXT("engine"),TEXT("black"),TEXT("green"),TEXT("beam"),TEXT("civil"),TEXT("ditch"),TEXT("tent"),TEXT("wall"),TEXT("wreck"),TEXT("bolt"),TEXT("inn"),TEXT("forge"),TEXT("sept"),TEXT("stakes"),TEXT("cover"),TEXT("climber"),TEXT("limb")};
     constexpr int Caps[]={2,2,1,1,64,248,1,1,32,20,1,74,9,32,12,2,1,1,1,1,9,2,8,64};
     auto* M=StrandAssets::Material(TEXT("M_FieldTown"));
-    // The static kit loads first. Only allocate the old dynamic stand-ins on
-    // workstations where these Nanite assets have yet to be imported.
-    const bool RefugeKit=FindObject<UStaticMesh>(nullptr,TEXT("/Game/Strand/Town/SM_market_refuge.SM_market_refuge")) != nullptr;
-    const bool CampKit=FindObject<UStaticMesh>(nullptr,TEXT("/Game/Strand/Town/SM_tent_a.SM_tent_a")) != nullptr;
-    const bool MarketKit=FindObject<UStaticMesh>(nullptr,TEXT("/Game/Strand/Town/SM_market_inn.SM_market_inn"))
-        && FindObject<UStaticMesh>(nullptr,TEXT("/Game/Strand/Town/SM_market_forge.SM_market_forge"))
-        && FindObject<UStaticMesh>(nullptr,TEXT("/Game/Strand/Town/SM_market_sept.SM_market_sept"));
     for(int K=0;K<UE_ARRAY_COUNT(Pieces);++K)
     {
-        if ((K==6 && RefugeKit) || (K==13 && CampKit) || (K>=17 && K<=19 && MarketKit)) continue;
         auto* Asset=StrandAssets::LoadMesh(this,{FString::Printf(TEXT("field_siege_%s_lod0.smesh"),Pieces[K])},M);
         Keep.Add(Asset); if(Asset) MakePool(Props[K],Asset,M,Caps[K],K!=12);
     }
@@ -159,7 +151,7 @@ void AStrandBattle::DrawSiege()
     auto Put=[&](int I,float X,float Y,float Z,float Angle=0,float Tilt=0){
         if(Props[I].Mesh) Props[I].Add(ToUnreal(X,Y,Z),V,FQuat(FVector::UpVector,Angle)*FQuat(FVector::ForwardVector,Tilt));};
     Put(2,0,19,637); Put(6,-40,11,688); Put(7,50,19,635);
-    if(Props[17].Mesh) { Put(17,-25,11,701); Put(18,27,11,680); Put(19,-60,11,675); }
+    Put(17,-25,11,701); Put(18,27,11,680); Put(19,-60,11,675);
     if(!S.Broken) Put(10,0,12.55f+2*S.Lift,636);
     if(S.Built) Put(15,0,11,675);
     if(S.Rubble) Put(15,-7,11,686);
@@ -175,10 +167,9 @@ void AStrandBattle::DrawSiege()
         Put(1,I*27,11,658);
         for(int K=0;K<5 && S.Timber>0;++K) Put(14,I*(20+K*11),19,633);
         for(int K=0;K<4;++K) Put(9,I*(19+K*13),19,639);
-        if(Props[13].Mesh) for(int K=0;K<10;++K) Put(13,I*(17+K*9),HeightAt(I*(17+K*9),419),419);
+        for(int K=0;K<10;++K) Put(13,I*(17+K*9),HeightAt(I*(17+K*9),419),419);
     }
-    if(!S.Camp) for (float X : {-93.f,-62.f,-28.f,-11.f,21.f,41.f,69.f,98.f})
-        Put(8,X,HeightAt(X,417),417);
+    for(int I=0;I<8;++I) if(!S.Camp) Put(8,6+I*9,HeightAt(6+I*9,405),405);
     for(auto& L:S.Ladders)
     {
         Put(0,L.X,HeightAt(L.X,L.Z)+(1-L.Raise)*(L.Recover>0?.15f:1.37f),L.Z,0,L.Raise*1.1605f);
@@ -197,7 +188,7 @@ void AStrandBattle::DrawSiege()
             Put(5,P.X+X*FMath::Cos(H)+Z*FMath::Sin(H),P.Y+1.05f,P.Z-X*FMath::Sin(H)+Z*FMath::Cos(H),-H,.53f*Rate*A*C*FMath::Sin(Clock*13+P.X));
         }
     };
-    if(!Cavalry->Horsemen()) for(int I=300;I<360;++I) if(!Sim->Out[I] && !Sim->Dead[I]) Horse({Sim->X[I],Sim->Y[I],Sim->Z[I]},Sim->Yaw[I],S.Charge?1:.07f);
+    for(int I=300;I<360;++I) if(!Sim->Out[I] && !Sim->Dead[I]) Horse({Sim->X[I],Sim->Y[I],Sim->Z[I]},Sim->Yaw[I],S.Charge?1:.07f);
     // Each contact stays on its rung during the support half of the cycle.
     auto Climber=[&](int I){
         if(!S.Climbing(I) || Sim->Out[I]) return;
@@ -206,7 +197,7 @@ void AStrandBattle::DrawSiege()
         const float U=FMath::Min(1.f,F.Rung/.88f)*8.73f;
         auto Rung=[&](float Along){return FVec{X,11+.9165f*Along,628+.399f*Along};};
         FVec Root=Rung(U)+FVec{0,0,-.31f+1.72f*FMath::Clamp((F.Rung-.88f)/.12f,0.f,1.f)};
-        const bool First=I==Sim->Player && bFirstPerson && !bDemo;
+        const bool First=I==Sim->Player && bFirstPerson && !bDetachedView;
         if(!First) Put(22,X,Root.Y,Root.Z+.31f,0,-.29f);
         auto Segment=[&](FVec A,FVec B){
             FVector D=At(B)-At(A);
@@ -226,7 +217,7 @@ void AStrandBattle::DrawSiege()
     };
     for(int I:S.Active) Climber(I);
     Climber(Sim->Player);
-    if(S.Mounted && Fighter && !Cavalry->Horsemen()) Horse(Fighter->Pos,Fighter->Yaw,Fighter->Amp);
+    if(S.Mounted && Fighter) Horse(Fighter->Pos,Fighter->Yaw,Fighter->Amp);
     for(auto& P:Props) if(P.Mesh) P.Flush();
     for(int I=0;I<2;++I)
     {
