@@ -46,7 +46,7 @@ Seed 1, average milliseconds for one step of the rules, over three seconds of ba
     c++ -std=c++17 -O2 -I../Source/Strand/Core speed_test.cpp ../Source/Strand/Core/*.cpp -o speed_test
     ./speed_test
 
-A whole battle of 22 minutes with seed 1 came out identical, before and after both parts.
+Three whole battles of 22 minutes, seeds 1, 2 and 3, came out identical before and after both parts.
 
 The rest of `Tests` gives the same results as before, including `siege_test` in its eight variants.
 
@@ -54,6 +54,21 @@ The rest of `Tests` gives the same results as before, including `siege_test` in 
 
 1. `-StrandDemo=0` before and after the patch. The log line `StrandDemo: average ms` gives `battle rules` and `armies` apart. `battle rules` should fall. Let it run past seven minutes, or the slowest part never comes.
 2. Look at `armies` in the same line. That is `DrawArmies`, which I could not time.
+
+## Together with the other new features
+
+I also put these changes and the patch on the combined build (pull request 8) and timed its other parts: 30 seconds at Stone Bridge, 21,000 men, both dragons breathing. Milliseconds a frame, on the same cloud machine:
+
+| Part | Cost | Allowed in `TEAM.md` |
+|---|---|---|
+| Fire and other effects | 0.33, or 0.16 with the fix below | 0.3, shared with damage |
+| Damage | 0.05 | |
+| Dragons | 0.13 | 0.2 |
+| Soldier movement, 236 men, in its own test | 0.40 | part of the 6.0 for rules, crowd and close-up people |
+
+Half of the effects' cost was not the fire but `FFx::Feet`, which worked on all 21,000 men to find the few whose feet throw up mud. The fix is a small change to `StrandFx.*` that leaves every card and light the same. That file belongs to pull request 2, so the fix goes there and is not in this branch.
+
+No single frame stood out except the first, where effects take 6 ms once to set themselves up. What the graphics card needs for the new fire is still unknown.
 
 ## What is left
 
