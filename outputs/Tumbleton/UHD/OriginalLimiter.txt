@@ -1,0 +1,6 @@
+[2026.12.24-18.20.46:925][279]LogTemp: Display: StrandDemo: hero 3, 48 s in, 48.2 frames a second, average 20.77 ms, 99th percentile 30.01 ms, worst 30.24 ms, 100.0% of frames late for 60
+[2026.12.24-18.20.46:925][279]LogTemp: Display: StrandDemo: average ms: game 9.98, draw 5.40, RHI 1.07, GPU 12.46; of game: battle rules 3.68, armies 0.78, effects 2.61, sound 0.06
+[2026.12.24-18.20.46:925][279]LogTemp: Display: StrandDemo: render scale min 88.5 mean 92.7 max 96.2
+[2026.12.24-18.21.58:604][282]LogTemp: Display: StrandDemo: hero 4, 48 s in, 48.3 frames a second, average 20.72 ms, 99th percentile 29.89 ms, worst 30.22 ms, 100.0% of frames late for 60
+[2026.12.24-18.21.58:604][282]LogTemp: Display: StrandDemo: average ms: game 10.10, draw 6.32, RHI 1.13, GPU 12.57; of game: battle rules 3.59, armies 2.10, effects 0.50, sound 0.07
+[2026.12.24-18.21.58:604][282]LogTemp: Display: StrandDemo: render scale min 58.0 mean 70.2 max 96.9

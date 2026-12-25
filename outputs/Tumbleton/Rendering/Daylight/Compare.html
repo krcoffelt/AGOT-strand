@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tumbleton · Daylight and materials</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111514;color:#f9f0de;font:15px/1.5 system-ui,sans-serif}
+main{width:min(95vw,145vh,1920px);margin:4vh auto}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:.6em 1.2em;flex-wrap:wrap}
+h1{font:normal clamp(28px,3.4vw,46px)/1.16 Georgia,serif;margin:.1em 0}
+small{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#c4ae87}
+button,a{font:inherit;background:none;color:inherit;cursor:pointer}
+button{border:1px solid #776c56;padding:.45em 1em;border-radius:3px}
+button[aria-pressed=true]{background:#e4d3b3;color:#111514;border-color:#e4d3b3}
+a{text-decoration-color:#88775a;text-underline-offset:4px}
+figure{position:relative;margin:2.3vh 0;--split:35%;overflow:hidden;aspect-ratio:16/9;background:#242523}
+img{position:absolute;inset:0;width:100%;pointer-events:none}
+#before{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+span{position:absolute;top:3%;padding:.36em .87em;background:#111514da;border-radius:3px;color:#fff;font-size:13px}
+.left{left:2%}.right{right:2%}
+i{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:#f6efdf;box-shadow:0 0 5px #000}
+i:after{content:'‹  ›';white-space:pre;position:absolute;top:50%;transform:translate(-50%,-50%);background:#191a1c;border:2px solid #f6efdf;border-radius:50%;width:42px;text-align:center;font:24px/42px Georgia}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid #c4ae87;outline-offset:3px}
+footer{color:#d4cbb8;font-size:14px}
+</style>
+<main>
+<header><div><small>Tumbleton &nbsp; / &nbsp; 21,000 troops</small><h1 id="title">The Mander valley</h1></div>
+<nav aria-label="Camera">
+<button data-view="Flight" aria-pressed="true">The valley</button>
+<button data-view="Bridge" aria-pressed="false">On foot</button>
+<button data-view="Valley" aria-pressed="false">In flight</button>
+<button data-view="Combat" aria-pressed="false">Combat</button>
+</nav></header>
+<figure>
+<img src="Flight.png" alt="Updated battle render" id="after">
+<img src="Flight-before.png" alt="Previous battle render" id="before">
+<span class="left">Previous</span><span class="right">Updated</span><i></i>
+<input type="range" min="0" max="100" step=".1" value="35" aria-label="Previous image coverage">
+</figure>
+<footer>
+<div>Drag to compare &nbsp; · &nbsp; Unreal Engine 5.9 &nbsp; · &nbsp; 1920 × 1080 &nbsp; · &nbsp; Seed 948</div>
+<nav aria-label="Full size images"><a href="Flight-before.png" id="old">Previous image</a><a href="Flight.png" id="full">Updated image</a></nav>
+</footer>
+<p>The valley and on-foot views show the battle at 95 seconds. Flight and combat show 20 seconds of real-time play after that. Troop positions and camera framing vary between runs.</p>
+</main>
+<script>
+const get = s => document.querySelector(s)
+const select = get('input')
+function split() {
+  get('figure').style.setProperty('--split', select.value+'%')
+  get('.left').hidden = select.valueAsNumber < 14
+  get('.right').hidden = select.valueAsNumber > 86
+}
+select.oninput = split
+const cameras = document.querySelectorAll('button')
+for (const b of cameras) b.onclick = () => {
+  const key = b.dataset.view
+  get('#title').textContent = {Bridge:'Stone Bridge', Flight:'The Mander valley', Valley:'Over the lines', Combat:'In the shield wall'}[key]
+  get('#after').src = get('#full').href = key+'.png'
+  get('#before').src = get('#old').href = key+'-before.png'
+  for (const c of cameras) c.setAttribute('aria-pressed', c === b)
+}
+split()
+</script>
+</html>
