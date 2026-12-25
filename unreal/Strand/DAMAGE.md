@@ -1,6 +1,6 @@
 # Destruction and burn damage: hooking it in
 
-Scenery now warms, catches fire, burns out and falls in, or is knocked down, and is then drawn as a different model. Everything is in new files. No existing file was changed.
+Scenery now warms, catches fire and gives way where it stands, or is knocked down, and is then drawn as a different model. Everything is in new files. No existing file was changed.
 
 | File | What it is |
 |---|---|
@@ -50,12 +50,13 @@ Optional, in `FStrandScorpions::Happened`: `Game.Ruins.Bolt(E);`. For any other 
 
 1. Does it build, and does the log say how many things can be damaged?
 2. A dragon's pass over the camp: canvas and thatch catch at once, timber a few seconds later or from the burning ground.
-3. A house swaps to its ruin when `FThing::Fuel` passes 0.45. Is the dust thick enough to hide it?
+3. A burning house gives way twice: the roof goes in when `FThing::Fuel` passes 0.45, and part of the walls when it passes 0.15. Each time the old model sinks into the ruin for about 3 seconds (`FThing::Give`, `FDamage::Sinking`), and pieces drop beside it. Nothing should be thrown up or outwards. Does any of the old model show outside the walls that stay?
 4. Shadows of things that vanish. `Open` changes their `ShadowCacheInvalidationBehavior` from `Static` to `Rigid`, so please check what that costs.
-5. Frame time. On the container this was written in, the rules took 0.12 to 0.16 ms on average with 3,000 things and up to 388 alight, with single frames up to 1.6 ms. `TEAM.md` allows Effects 0.3 ms.
+5. Frame time. On the container this was written in, the rules took 0.12 to 0.17 ms on average with 3,000 things and up to 388 alight, with single frames up to 1.7 ms. `TEAM.md` allows Effects 0.3 ms.
 
 ## Known limits
 
+- Only a heavy blow to something that has not burnt throws pieces. Once a thing burns, or has lost a fifth of its fuel, a blow makes it crumble in place as well.
 - The wrecked models always break down towards their own +X, whichever way the blow came. The loose pieces do fly the right way.
 - Pieces of debris do not collide with one another or with walls, only with the ground.
 - A thing does not darken before its model changes. `FThing::Char` (0 to 1) is ready for a material that wants it.

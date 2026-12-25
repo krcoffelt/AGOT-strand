@@ -10,22 +10,24 @@ namespace
 constexpr float Air = 15.f;      // degrees C
 float Clamp01(float V) { return std::clamp(V, 0.f, 1.f); }
 FVec Cross(const FVec& A, const FVec& B) { return {A.Y * B.Z - A.Z * B.Y, A.Z * B.X - A.X * B.Z, A.X * B.Y - A.Y * B.X}; }
-bool Falls(EWreck L) { return L == EWreck::Burnt || L == EWreck::Razed; }
+float Fallen(const FThing& T) { return T.Give * T.Give * (3.f - 2.f * T.Give) * (.35f + .65f * T.Give); }      // it sags first, then goes
+// Fire has had its share of it, so it crumbles where it stands instead of flying apart
+bool Weak(const FThing& T) { return T.Flame > .2f || T.Fuel < .8f; }
 // The half size of each kind of loose piece, as ruins.py makes them: the long side along X. Then its density, kg a cubic metre
 struct FBitMake { FVec Half; float Dense; };
 constexpr int BitKinds = int(EBit::Count);
 const FBitMake BitMakes[BitKinds] = {{{.9f, .09f, .1f}, 600}, {{.7f, .07f, .08f}, 350}, {{.24f, .16f, .19f}, 2400}, {{.17f, .015f, .13f}, 2300}, {{.6f, .02f, .11f}, 600}};
 }
 
-//                                                       skin  catch grow lasts  MW  tough falls bits
-const std::array<FStuff, size_t(EStuff::Count)> Stuffs{{{3.0f, 350, 7.f, 110, 14.f, 900, .45f, 34},      // House: masonry below, timber floors and roof
-	{0.7f, 300, 4.f, 80, 22.f, 500, .55f, 26},           // Thatch
-	{2.0f, 350, 6.f, 60, 2.5f, 160, .40f, 12},           // Timber: hoardings, stakes, stacked logs
-	{1.4f, 330, 5.f, 45, 2.f, 90, .40f, 10},             // Goods: wagons, stalls and what lies on them
-	{0.35f, 300, 2.f, 16, 1.6f, 60, .55f, 4},            // Canvas
-	{0.4f, 290, 3.f, 50, 6.f, 200, .35f, 0},             // Hay
-	{0.6f, 330, 3.f, 22, 2.f, 120, .45f, 2},             // Bush
-	{1.0f, 340, 4.f, 34, 3.f, 260, .40f, 4}}};           // Tree
+//                                                       skin  catch grow lasts  MW  tough falls ends gives bits
+const std::array<FStuff, size_t(EStuff::Count)> Stuffs{{{3.0f, 350, 7.f, 110, 14.f, 900, .45f, .15f, 3.2f, 34},      // House: masonry below, timber floors and roof
+	{0.7f, 300, 4.f, 80, 22.f, 500, .55f, .15f, 2.8f, 26},           // Thatch
+	{2.0f, 350, 6.f, 60, 2.5f, 160, .40f, 0, 2.f, 12},           // Timber: hoardings, stakes, stacked logs
+	{1.4f, 330, 5.f, 45, 2.f, 90, .40f, 0, 2.f, 10},             // Goods: wagons, stalls and what lies on them
+	{0.35f, 300, 2.f, 16, 1.6f, 60, .55f, 0, 1.4f, 4},            // Canvas
+	{0.4f, 290, 3.f, 50, 6.f, 200, .35f, 0, 3.f, 0},             // Hay
+	{0.6f, 330, 3.f, 22, 2.f, 120, .45f, 0, 2.f, 2},             // Bush
+	{1.0f, 340, 4.f, 34, 3.f, 260, .40f, 0, 2.6f, 4}}};           // Tree
 
 const std::vector<FMake>& Makes()
 {
@@ -83,6 +85,12 @@ template <class F> void FDamage::Around(float X, float Z, float Reach, F&& Do)
 		for (auto C = std::lower_bound(Cells.begin(), Cells.end(), std::pair{CX, Z0}, [](const FCell& A, const std::pair<int, int>& B) { return std::pair{A.X, A.Z} < B; }); C != Cells.end() && C->X == CX && C->Z <= Z1; ++C)
 			for (int K = 0; K < C->Count; ++K) Do(Sorted[size_t(C->First + K)]);
 }
+FSinking FDamage::Sinking(int I) const
+{
+	const FThing& T = Things[size_t(I)]; const float E = Fallen(T);
+	// it draws inwards as it starts to go, so that eaves and jettied floors come down inside the walls that stay
+	return {E * Makes()[size_t(T.Make)].High * T.Scale, .97f - .2f * std::min(1.f, E * 5.f), (I % 2 ? 3.f : -3.f) * E};
+}
 float FDamage::Away(const FThing& T, const FVec& P) const
 {
 	const FMake& M = Makes()[size_t(T.Make)]; const float A = T.Yaw * 3.14159265f / 180.f, S = std::sin(A), C = std::cos(A), DX = P.X - T.At.X, DZ = P.Z - T.At.Z, Y = P.Y - T.At.Y;
@@ -112,17 +120,18 @@ void FDamage::Strike(const FVec& At, const FVec& Way, float Energy, float Radius
 	std::vector<int> Down;
 	Around(At.X, At.Z, Radius, [&](int I)
 	{
-		FThing& T = Things[size_t(I)]; const float Off = Away(T, At); if (Off >= Radius || T.Look == EWreck::Wrecked || T.Look == EWreck::Razed) return;
+		FThing& T = Things[size_t(I)]; const float Off = Away(T, At); if (Off >= Radius || T.Look == EWreck::Wrecked || T.Look == EWreck::Razed || T.Give < 1.f) return;
 		// what the fire has eaten carries less
 		const FStuff& S = StuffOf(T); const float Near = 1.f - Off / Radius, Blow = Energy * Near / (S.Tough * T.Scale * (.25f + .75f * T.Fuel));
 		if (Blow < .04f) return;      // it shrugs off a step or an arrow, however many there are
-		T.Hurt = std::min(1.f, T.Hurt + Blow); if (T.Hurt >= 1.f) Down.push_back(I); else Scatter(T, int(float(S.Bits) * Blow * .5f), Flat, Blow);
+		T.Hurt = std::min(1.f, T.Hurt + Blow); if (T.Hurt >= 1.f) Down.push_back(I); else Scatter(T, int(float(S.Bits) * Blow * .5f), Flat, Weak(T) ? 0.f : Blow);
 	});
 	for (int I : Down) Become(I, Things[size_t(I)].Look == EWreck::Burnt ? EWreck::Razed : EWreck::Wrecked, EDamage::Knocked, Flat, std::clamp(Energy / StuffOf(Things[size_t(I)]).Tough, .6f, 1.7f));
 }
 void FDamage::Become(int I, EWreck Look, EDamage Why, const FVec& Way, float Force)
 {
-	FThing& T = Things[size_t(I)]; T.Look = Look; Changed.push_back(I); Wake(I);
+	FThing& T = Things[size_t(I)]; T.Was = T.Look; T.Look = Look; Changed.push_back(I); Wake(I);
+	if (Weak(T)) { T.Give = T.Owed[3] = 0; Notes.push_back({Why, I, T.At, 0}); return; }      // Step lets it down
 	Notes.push_back({Why, I, T.At, Force}); Scatter(T, StuffOf(T).Bits, Way, Force);
 }
 // Warms by what falls on it and cools by radiation and draught. Above its catching point it burns, and the fire then feeds itself until the fuel is gone.
@@ -144,14 +153,19 @@ void FDamage::Step(float Dt, const FVec& Wind)
 		if (T.Flame > 0.f)
 		{
 			const float Most = std::min(1.f, T.Fuel / .25f); T.Flame = std::min(Most, T.Flame + T.Flame * (1.05f - T.Flame) * Dt / S.Grow); T.Fuel = std::max(0.f, T.Fuel - T.Flame * Dt / S.Lasts);
-			if (!Falls(T.Look) && T.Fuel < S.Falls) Fell.push_back(I);
+			if (T.Give >= 1.f && T.Look != EWreck::Razed && T.Fuel < (T.Look == EWreck::Burnt ? S.Ends : S.Falls)) Fell.push_back(I);
 			if (T.Fuel <= .02f) { T.Fuel = T.Flame = 0; T.Ember = 1; --Alight; Notes.push_back({EDamage::BurntOut, I, T.At, 0}); }
 		}
 		else if (T.Ember > 0.f) T.Ember = std::max(0.f, T.Ember - Dt / 150.f);
+		if (T.Give < 1.f)
+		{
+			T.Give = std::min(1.f, T.Give + Dt / S.Gives); Changed.push_back(I);
+			T.Owed[3] += float(S.Bits) * Dt / S.Gives; const int Drop = int(T.Owed[3]); T.Owed[3] -= float(Drop); Scatter(T, Drop, {}, 0);
+		}
 		T.Char = std::max({T.Char, Clamp01((1.f - T.Fuel) * 1.6f), .6f * Clamp01((T.Warm - 180.f) / (S.Catch - 180.f))});
-		if (T.Flame <= 0.f && T.Ember <= 0.f && T.Near <= 0.f && T.Warm < Air + 2.f) { T.bAwake = false; Awake[K] = Awake.back(); Awake.pop_back(); } else ++K;
+		if (T.Give >= 1.f && T.Flame <= 0.f && T.Ember <= 0.f && T.Near <= 0.f && T.Warm < Air + 2.f) { T.bAwake = false; Awake[K] = Awake.back(); Awake.pop_back(); } else ++K;
 	}
-	for (int I : Fell) Become(I, Things[size_t(I)].Look == EWreck::Wrecked ? EWreck::Razed : EWreck::Burnt, EDamage::FellIn, {}, .5f);
+	for (int I : Fell) Become(I, Things[size_t(I)].Look == EWreck::Whole ? EWreck::Burnt : EWreck::Razed, EDamage::FellIn, {}, 0);
 
 	// the loose pieces, in steps short enough that a thin slate cannot pass through the ground
 	constexpr float H = 1.f / 120.f; OwedTumble = std::min(OwedTumble + Dt, 8 * H); for (; OwedTumble >= H; OwedTumble -= H) for (FBit& B : Bits) if (!B.bRest) Tumble(B, H);
@@ -195,7 +209,7 @@ void FDamage::Join(FTownFire& Town)
 		FThing& T = Things[size_t(Homes[I])]; Kindle(Homes[I]);
 		// never quite nothing: FFx::TownFires looks for a house that still burns
 		Town.Fire[I] = std::max(.02f, T.Flame);
-		if (T.Look != EWreck::Whole) { Town.Houses[I].Eaves = Heights[I][0] * .3f; Town.Houses[I].Ridge = Heights[I][1] * .4f; }
+		if (T.Look != EWreck::Whole) { const float E = T.Was == EWreck::Whole ? Fallen(T) : 1.f; Town.Houses[I].Eaves = Heights[I][0] * (1.f - .7f * E); Town.Houses[I].Ridge = Heights[I][1] * (1.f - .6f * E); }
 	}
 }
 
@@ -211,9 +225,10 @@ void FDamage::Scatter(const FThing& T, int Count, const FVec& Way, float Force)
 		else if (M.Stuff == EStuff::Thatch) Kind = Pick < .5f ? EBit::Plank : EBit::Beam;
 		if (Kind == EBit::Beam && T.Fuel < .8f) Kind = EBit::Char;
 		FBit B; B.Kind = Kind; B.Half = BitMakes[int(Kind)].Half; B.bHot = bHot && (Kind == EBit::Char || Kind == EBit::Beam || Kind == EBit::Plank);
-		const float X = Roll(-1, 1) * M.HalfX * T.Scale, Z = Roll(-1, 1) * M.HalfZ * T.Scale; B.At = T.At + FVec{X * C - Z * S, M.High * T.Scale * Roll(.45f, .95f), X * S + Z * C};
+		const float X = Roll(-1, 1) * M.HalfX * T.Scale, Z = Roll(-1, 1) * M.HalfZ * T.Scale; B.At = T.At + FVec{X * C - Z * S, M.High * T.Scale * (Force > 0.f ? Roll(.45f, .95f) : Roll(.2f, .8f) * (T.Was == EWreck::Whole ? 1.f : .5f) * (1.f - .7f * Fallen(T))), X * S + Z * C};
 		const FVec Off = FVec{B.At.X - T.At.X, 0, B.At.Z - T.At.Z}.Unit();
 		B.Vel = Way * (Force * Roll(2.f, 6.f)) + Off * (Force * Roll(.5f, 3.f)) + FVec{0, Force * Roll(-.5f, 3.5f), 0}; B.Spin = {Roll(-5, 5) * Force, Roll(-3, 3) * Force, Roll(-5, 5) * Force};
+		if (Force <= 0.f) { B.Vel = Off * Roll(-.4f, .5f) + FVec{0, Roll(-1.f, 0.f), 0}; B.Spin = {Roll(-1, 1), Roll(-.6f, .6f), Roll(-1, 1)}; }
 		const float Q0 = Roll(-1, 1), Q1 = Roll(-1, 1), Q2 = Roll(-1, 1), Q3 = Roll(-1, 1), L = 1.f / std::sqrt(std::max(.01f, Q0 * Q0 + Q1 * Q1 + Q2 * Q2 + Q3 * Q3)); B.Turn = {Q0 * L, Q1 * L, Q2 * L, Q3 * L};
 		if (int(Bits.size()) < MostBits) { Bits.push_back(B); continue; }
 		// the one that has lain still the longest makes room
@@ -262,17 +277,29 @@ void FDamage::Show(FFx& Fx, const FVec& Eye, float Dt)
 	const auto Put = [&](ESheet Sheet, const FCard& C) { Fx.New[size_t(Sheet)].push_back(C); };
 	for (const FDamageNote& N : Notes)
 	{
-		if ((N.What != EDamage::FellIn && N.What != EDamage::Knocked) || (N.At - Eye).Length() > 500.f) continue;
-		const FThing& T = Things[size_t(N.Thing)]; const FMake& M = Makes()[size_t(T.Make)]; const float Big = std::max(M.HalfX, M.HalfZ) * T.Scale, High = M.High * T.Scale; const bool bStone = M.Stuff == EStuff::House, bFire = T.Flame > .1f;
+		if ((N.What != EDamage::FellIn && N.What != EDamage::Knocked) || N.Force <= 0.f || (N.At - Eye).Length() > 500.f) continue;
+		const FThing& T = Things[size_t(N.Thing)]; const FMake& M = Makes()[size_t(T.Make)]; const float Big = std::max(M.HalfX, M.HalfZ) * T.Scale, High = M.High * T.Scale; const bool bStone = M.Stuff == EStuff::House;
 		for (int K = 0, Count = bStone ? 16 : 6; K < Count; ++K)
 		{
 			const float A = Roll(0.f, 6.283f); const FVec Way{std::cos(A), 0, std::sin(A)}; FCard C; C.Look = ELook::Dust; C.Birth = Fx.Now + Roll(0.f, .25f); C.At = N.At + Way * (Big * Roll(.2f, .9f)) + FVec{0, High * Roll(.05f, .5f), 0}; C.Vel = Way * (Roll(2.f, 6.f) * N.Force) + FVec{0, Roll(.5f, 2.5f), 0};
 			C.Drag = 1.1f; C.Lift = .15f; C.Life = Roll(3.f, 6.5f); C.Size0 = Big * .5f; C.Size1 = Big * Roll(1.6f, 2.8f); C.Seed = Rand.Next(); C.Strength = bStone ? .5f : .3f; Put(ESheet::Smoke, C);
 		}
-		if (bFire) for (int K = 0; K < (bStone ? 70 : 25); ++K)
+	}
+	// what fire brings down lets out low dust and a few slow sparks for as long as it sinks
+	for (int I : Awake)
+	{
+		const FThing& T = Things[size_t(I)]; if (T.Give >= 1.f || (T.At - Eye).Length() > 500.f) continue;
+		const FMake& M = Makes()[size_t(T.Make)]; const float Big = std::max(M.HalfX, M.HalfZ) * T.Scale, Left = M.High * T.Scale * (1.f - .8f * Fallen(T)), Share = Dt / StuffOf(T).Gives; const bool bStone = M.Stuff == EStuff::House;
+		const auto Now = [&](float Count) { return int(Count * Share + Rand.Next()); };
+		for (int K = Now(bStone ? 16.f : 6.f); K > 0; --K)
 		{
-			FCard C; C.Birth = Fx.Now + Roll(0.f, .4f); C.At = N.At + FVec{Roll(-1, 1) * Big * .7f, High * Roll(.2f, .7f), Roll(-1, 1) * Big * .7f}; C.Vel = {Roll(-2.f, 4.f), Roll(4.f, 13.f), Roll(-3.f, 2.f)}; C.Drag = .9f; C.Lift = Roll(-2.f, 1.5f);
-			C.Life = Roll(1.2f, 3.2f); C.Size0 = Roll(.04f, .1f); C.Size1 = .02f; C.Floor = N.At.Y; C.Seed = Rand.Next(); C.Tint = 1; Put(ESheet::Spark, C);
+			const float A = Roll(0.f, 6.283f); const FVec Way{std::cos(A), 0, std::sin(A)}; FCard C; C.Look = ELook::Dust; C.Birth = Fx.Now; C.At = T.At + Way * (Big * Roll(.2f, .8f)) + FVec{0, Left * Roll(.05f, .4f), 0}; C.Vel = Way * Roll(.3f, 1.2f) + FVec{0, Roll(.1f, .7f), 0};
+			C.Drag = .8f; C.Lift = .12f; C.Life = Roll(3.f, 6.f); C.Size0 = Big * .4f; C.Size1 = Big * Roll(1.f, 1.7f); C.Seed = Rand.Next(); C.Strength = bStone ? .4f : .25f; Put(ESheet::Smoke, C);
+		}
+		if (T.Flame > .1f) for (int K = Now(bStone ? 40.f : 14.f); K > 0; --K)
+		{
+			FCard C; C.Birth = Fx.Now; C.At = T.At + FVec{Roll(-1, 1) * Big * .6f, Left * Roll(.3f, .9f), Roll(-1, 1) * Big * .6f}; C.Vel = {Roll(0.f, 1.5f), Roll(1.f, 3.5f), Roll(-1.f, .5f)}; C.Drag = .8f; C.Lift = .6f;
+			C.Life = Roll(1.2f, 3.f); C.Size0 = Roll(.03f, .07f); C.Size1 = .015f; C.Floor = T.At.Y; C.Seed = Rand.Next(); C.Tint = 1; Put(ESheet::Spark, C);
 		}
 	}
 	// however much burns, about this many flames a second are shared out, so that the cost stays level
@@ -283,7 +310,7 @@ void FDamage::Show(FFx& Fx, const FVec& Eye, float Dt)
 	{
 		FThing& T = Things[size_t(I)]; if ((T.Flame <= 0.f && T.Ember <= 0.f) || T.bHeld) continue;
 		const float Far = (T.At - Eye).Length(), W = Weight(T, Far); if (W <= 0.f) continue;
-		const FMake& M = Makes()[size_t(T.Make)]; const float A = T.Yaw * 3.14159265f / 180.f, S = std::sin(A), C0 = std::cos(A), High = M.High * T.Scale * (T.Look == EWreck::Whole ? 1.f : .35f), Tall = FlameTall(T);
+		const FMake& M = Makes()[size_t(T.Make)]; const float A = T.Yaw * 3.14159265f / 180.f, S = std::sin(A), C0 = std::cos(A), High = M.High * T.Scale * (T.Look == EWreck::Whole ? 1.f : T.Was == EWreck::Whole ? 1.f - .65f * Fallen(T) : .35f), Tall = FlameTall(T);
 		const auto Spot = [&](float Up) { const float X = Roll(-.85f, .85f) * M.HalfX * T.Scale, Z = Roll(-.85f, .85f) * M.HalfZ * T.Scale; return T.At + FVec{X * C0 - Z * S, Up, X * S + Z * C0}; };
 		if (T.Flame > 0.f)
 		{

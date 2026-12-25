@@ -86,12 +86,16 @@ void FStrandRuins::Reset()
 void FStrandRuins::Show(int32 Thing)
 {
 	FPlace& P = Places[Thing]; const FThing& T = Damage.Things[Thing]; FModel& Model = Models[T.Make]; const int32 Look = int32(T.Look);
-	if (UInstancedStaticMeshComponent* C = P.Whole.Get()) C->UpdateInstanceTransform(P.Index, Look ? Parked(P.At) : P.At, true, true, true);
+	// while fire brings it down, what it was sinks into what it becomes
+	const int32 Going = T.Give < 1.f ? int32(T.Was) : -1; const FSinking Sink = Damage.Sinking(Thing);
+	const FTransform Low(P.At.GetRotation() * FQuat(FVector(0, 1, 0), FMath::DegreesToRadians(Sink.Lean)), P.At.GetLocation() - FVector(0, 0, Sink.Down * 100.), P.At.GetScale3D() * FVector(Sink.Wide, Sink.Wide, 1));
+	const auto Where = [&](int32 L) { return L == Look ? P.At : L == Going ? Low : Parked(P.At); };
+	if (UInstancedStaticMeshComponent* C = P.Whole.Get()) C->UpdateInstanceTransform(P.Index, Where(0), true, true, true);
 	for (int32 L = 1; L < Looks; ++L)
 	{
 		if (L == Look && !Model.Drawn[L]) Model.Drawn[L] = Make(Model.Mesh[L]);
 		if (L == Look && P.Slot[L] < 0) P.Slot[L] = Model.Drawn[L]->AddInstance(P.At, true);
-		else if (P.Slot[L] >= 0) Model.Drawn[L]->UpdateInstanceTransform(P.Slot[L], L == Look ? P.At : Parked(P.At), true, true, true);
+		else if (P.Slot[L] >= 0) Model.Drawn[L]->UpdateInstanceTransform(P.Slot[L], Where(L), true, true, true);
 	}
 }
 

@@ -1,5 +1,5 @@
-// What fire and heavy blows do to the scenery, as plain C++17 with no engine types: a thing warms, catches, burns out and falls in, or is
-// knocked down, and afterwards it is shown as a different model. tools/battlefield/ruins.py makes those models. The pieces that fly off are real
+// What fire and heavy blows do to the scenery, as plain C++17 with no engine types: a thing warms, catches, burns and
+// gives way where it stands, or is knocked down, and afterwards it is shown as a different model. tools/battlefield/ruins.py makes those models. The loose pieces are real
 // tumbling boxes that come to rest on the ground. Tests/damage_test.cpp runs all of it on its own, and DAMAGE.md says how to join it to the game.
 //
 //   Add      once for each thing that can be damaged
@@ -33,6 +33,8 @@ struct FStuff
 	float Output;      // MW at full height: how it warms what stands near
 	float Tough;       // kJ to knock it down when it is whole
 	float Falls;       // the share of its fuel left when it can no longer carry itself
+	float Ends;        // the share left when what still stands comes down as well. 0: that stays up
+	float Gives;       // seconds it takes to sink when fire brings it down
 	int Bits;          // how many pieces come off when it falls
 };
 extern const std::array<FStuff, size_t(EStuff::Count)> Stuffs;
@@ -41,15 +43,19 @@ struct FMake { const char* Name; EStuff Stuff; float HalfX, HalfZ, High; };     
 const std::vector<FMake>& Makes();            // everything that ruins.py makes ruins of
 int MakeOf(const char* Name);                        // -1: it cannot be damaged
 
+// How the old model is drawn while it sinks into its ruin: metres down, how wide against its own width, and degrees over towards its own +X.
+struct FSinking { float Down = 0, Wide = 1, Lean = 0; };
+
 struct FThing
 {
 	FVec At; float Yaw = 0, Scale = 1; int Make = 0;      // Yaw in degrees, as Unreal turns it
 	bool bHeld = false;                                   // a house of the town: only FTownFire sets it alight
-	EWreck Look = EWreck::Whole;
+	EWreck Look = EWreck::Whole, Was = EWreck::Whole;
+	float Give = 1;                                       // below 1 it is coming down: Was is still drawn as well, as Sinking says
 	float Warm = 15, Flame = 0, Fuel = 1, Ember = 0, Hurt = 0;      // degrees C, then 0 to 1. Hurt: 1 is knocked down
 	float Char = 0;                                       // 0 to 1: how black it is, for a material that wants to show it before the model changes
 	float Taken = 0, Near = 0;                            // kJ a square metre since the last step, and kW a square metre from its burning neighbours
-	std::array<float, 3> Owed{};                          // flames, smoke and sparks not yet drawn
+	std::array<float, 4> Owed{};                          // flames, smoke and sparks not yet drawn, and pieces not yet dropped
 	bool bAwake = false;
 };
 struct FBit
@@ -76,11 +82,12 @@ public:
 
 	std::vector<FThing> Things;
 	std::vector<FBit> Bits;
-	std::vector<int> Changed;                             // things whose Look changed in the last Step or Strike. Whoever draws them clears this
+	std::vector<int> Changed;                             // things that look different since the last Step or Strike, or are sinking. Whoever draws them clears this
 	std::vector<FDamageNote> Notes;                       // for sound, likewise
 	int Burning() const { return Alight; }
 	const FStuff& StuffOf(const FThing& T) const { return Stuffs[size_t(Makes()[size_t(T.Make)].Stuff)]; }
 	float FlameTall(const FThing& T) const { return (1.2f + .75f * std::sqrt(StuffOf(T).Output)) * std::sqrt(T.Scale); }      // metres
+	FSinking Sinking(int Thing) const;
 	float Away(const FThing& T, const FVec& P) const;     // from a point to the box that the thing fills
 
 private:
@@ -88,7 +95,7 @@ private:
 	void Wake(int I) { if (!Things[size_t(I)].bAwake) { Things[size_t(I)].bAwake = true; Awake.push_back(I); } }
 	void Sort();
 	void Become(int I, EWreck Look, EDamage Why, const FVec& Way, float Force);
-	void Scatter(const FThing& T, int Count, const FVec& Way, float Force);
+	void Scatter(const FThing& T, int Count, const FVec& Way, float Force);      // Force 0: they only drop
 	void Spread(const FVec& Wind);
 	void Tumble(FBit& B, float Dt);
 	float Roll(float A, float B) { return A + (B - A) * Rand.Next(); }

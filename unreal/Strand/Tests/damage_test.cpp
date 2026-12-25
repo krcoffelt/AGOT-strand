@@ -30,7 +30,7 @@ int main()
 		for (const FMake& M : Makes())
 		{
 			FDamage D; const FVec P = Ground(60, -240); D.Add(M.Name, P, 70); D.Kindle(0); float Fell = -1, Out = -1; bool bRises = true; float Was = 1; for (int I = 0; I < 60 * 400; ++I) { D.Step(Dt); const FThing& T = D.Things[0]; bRises &= T.Fuel <= Was; Was = T.Fuel; if (Fell < 0 && T.Look == EWreck::Burnt) Fell = float(I) * Dt; if (Out < 0 && T.Flame <= 0) Out = float(I) * Dt; }
-			const bool bFire = Fell > 3 && Out > Fell && bRises && D.Burning() == 0 && D.Things[0].Look == EWreck::Burnt && D.Things[0].Char >= 1;
+			const bool bFire = Fell > 3 && Out > Fell && bRises && D.Burning() == 0 && D.Things[0].Look == (D.StuffOf(D.Things[0]).Ends > 0 ? EWreck::Razed : EWreck::Burnt) && D.Things[0].Give >= 1 && D.Things[0].Char >= 1;
 			D.Reset(); D.Strike(P, {1, 0, 0}, 5000, 6); const bool bBlow = D.Things[0].Look == EWreck::Wrecked; D.Kindle(0); for (int I = 0; I < 60 * 300; ++I) D.Step(Dt); const bool bBoth = D.Things[0].Look == EWreck::Razed;
 			D.Reset(); D.Kindle(0); for (int I = 0; I < 60 * 300; ++I) D.Step(Dt); D.Strike(P, {1, 0, 0}, 5000, 6);
 			Check(bFire && bBlow && bBoth && D.Things[0].Look == EWreck::Razed, std::string(M.Name) + ": burns, breaks, and both in either order. Falls in after", Fell);
@@ -41,6 +41,20 @@ int main()
 		D.Strike(P, {1, 0, 0}, 500, 6); Check(D.Things[0].Look == EWreck::Whole && D.Things[0].Hurt > .3f, "one heavy landing damages it", D.Things[0].Hurt); D.Strike(P, {1, 0, 0}, 500, 6); Check(D.Things[0].Look == EWreck::Wrecked, "a second brings it down", D.Things[0].Hurt);
 		D.Reset(); D.Things[0].Fuel = .1f; D.Strike(P, {1, 0, 0}, 500, 6); Check(D.Things[0].Look != EWreck::Whole, "a house that is nearly burnt out falls to the first", D.Things[0].Hurt);
 		Check(D.Add("castle_gate", P, 0) == -1, "stone that has no ruin is left alone", -1);
+	}
+	{	// what burns gives way where it stands: nothing is thrown up or out, by itself or when it is struck
+		for (const bool bStruck : {false, true}) for (const char* Name : {"home3a", "barn", "wagon", "tent_a"})
+		{
+			FDamage D; const FVec P = Ground(60, -240); D.Add(Name, P, 20); D.Kindle(0); const FMake& M = Makes()[size_t(D.Things[0].Make)]; float Rises = 0, Out = 0, Jump = 0, Sank = 0; int Falls = 0; bool bHit = false;
+			for (int I = 0; I < 60 * 300; ++I)
+			{
+				FThing& T = D.Things[0]; if (bStruck && !bHit && T.Fuel < .7f) { bHit = true; D.Strike(P, {1, 0, 0}, 5000, 6); }
+				const float Give = T.Give, Down = Give < 1 ? D.Sinking(0).Down : 0; D.Step(Dt); if (T.Give < 1) { Jump = std::max(Jump, D.Sinking(0).Down - Down); Sank = std::max(Sank, D.Sinking(0).Down); } Falls += Give < 1 && T.Give >= 1;
+				for (const FBit& B : D.Bits) { Out = std::max(Out, D.Away(T, {B.At.X, P.Y, B.At.Z})); if (B.Age < .5f) Rises = std::max(Rises, B.Vel.Y); }
+			}
+			Check(Falls >= 1 && Sank > .9f * M.High && Jump < .15f && D.Things[0].Give >= 1, std::string(Name) + (bStruck ? ", struck while it burns" : ", burning") + ": sinks bit by bit. Most in one frame, metres", Jump);
+			Check(Rises < 2.5f && Out < 2.5f, "   and its pieces drop beside it. Farthest outside its walls, metres", Out);
+		}
 	}
 	{	// fire goes from one thing to the next, mostly down the wind
 		const auto Row = [](float Gap, float WindX) { FDamage D; for (int I = 0; I < 12; ++I) D.Add("tent_b", Ground(-60 + Gap * I, -240), 0); D.Kindle(6); for (int I = 0; I < 60 * 240; ++I) D.Step(Dt, {WindX, 0, 0}); std::array<int, 2> N{}; for (int I = 0; I < 12; ++I) if (D.Things[size_t(I)].Look != EWreck::Whole) ++N[I > 6]; return N; };
@@ -68,7 +82,7 @@ int main()
 		FFx Fx; FDamage D; std::vector<FHouse> Hs; for (int I = 0; I < 60; ++I) { const FVec P{float(I % 10) * 16.f - 80.f, 11, 648.f + float(I / 10) * 16.f}; Hs.push_back({P, 4.6f, 3.1f, 0, 5.4f, 9.1f}); D.Add("home0a", P, 0); }
 		Fx.Town.Build(Hs); FBattle B(3); FDragon Dr[2]{FDragon(0), FDragon(1)}; const FDragon* P[2] = {&Dr[0], &Dr[1]}; Fx.Town.Reach({0, 11, 640}, 12); int Whole = 0, Burnt = 0; bool bSame = true;
 		for (int I = 0; I < 30 * 330; ++I) { Fx.Step(B, P, {0, 20, 600}, {0, 0, 1}, 1 / 30.f); for (auto& N : Fx.New) N.clear(); Fx.Marks.clear(); D.Join(Fx.Town); D.Step(1 / 30.f); D.Show(Fx, {0, 20, 600}, 1 / 30.f); }
-		for (size_t I = 0; I < Hs.size(); ++I) { const bool bLit = Fx.Town.Fire[I] > 0; bSame &= bLit == (D.Things[I].Fuel < 1); Whole += D.Things[I].Look == EWreck::Whole; Burnt += D.Things[I].Look == EWreck::Burnt; }
+		for (size_t I = 0; I < Hs.size(); ++I) { const bool bLit = Fx.Town.Fire[I] > 0; bSame &= bLit == (D.Things[I].Fuel < 1); Whole += D.Things[I].Look == EWreck::Whole; Burnt += D.Things[I].Look == EWreck::Razed; }
 		Check(bSame && Burnt == 12 && Whole == 48, "exactly the houses that FTownFire lit burn down", Burnt); Check(D.Burning() == 0, "and they burn out", D.Burning());
 		Fx.Reset(); D.Reset(); Check(D.Changed.size() >= 12, "a new battle: the ruins are to be drawn whole again", double(D.Changed.size())); D.Join(Fx.Town); bool bBack = true; for (const FHouse& H : Fx.Town.Houses) bBack &= H.Ridge == 9.1f; for (const FThing& T : D.Things) bBack &= T.Look == EWreck::Whole && T.Fuel == 1; Check(bBack, "with their roofs", bBack);
 	}
