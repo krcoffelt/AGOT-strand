@@ -1,0 +1,194 @@
+diff --git a/unreal/Strand/Content/Python/init_unreal.py b/unreal/Strand/Content/Python/init_unreal.py
+index 2e0a1eb..8519d4d 100644
+--- a/unreal/Strand/Content/Python/init_unreal.py
++++ b/unreal/Strand/Content/Python/init_unreal.py
+@@ -482,3 +482,4 @@ def build_standards(force=False):
+     path = SURFACES + '/M_FieldStandard'
+-    version = sha256((FLAG_WAVE+FLAG_COLOUR).encode()).hexdigest()
++    import strand_weather
++    version = sha256((FLAG_WAVE+FLAG_COLOUR+'shared wind').encode()).hexdigest()
+     if ASSETS.does_asset_exist(path):
+@@ -499,3 +500,3 @@ def build_standards(force=False):
+     wave = custom(m,FLAG_WAVE,{'UV':st,'Side':side,'Part':part,
+-                  'Time':node(m,unreal.MaterialExpressionTime,-900,400)},y=640)
++                  'Time':strand_weather.read(m,'Flutter',400)},y=640)
+     out(_to_world(m,wave),P.MP_WORLD_POSITION_OFFSET)
+@@ -585,2 +586,3 @@ try:
+         # Unattended environment rebuilds must leave mounts, characters and audio alone.
++        import strand_weather; strand_weather.build()
+         import strand_field; strand_field.build(globals())
+@@ -589,2 +591,3 @@ try:
+     elif unreal.is_editor():      # the running game loads this file too, and has nothing to make
++        import strand_weather; strand_weather.build()      # first: the grass, the ground and the flags read it
+         build()
+diff --git a/unreal/Strand/Content/Python/strand_field.py b/unreal/Strand/Content/Python/strand_field.py
+index a02d132..01e9c4b 100644
+--- a/unreal/Strand/Content/Python/strand_field.py
++++ b/unreal/Strand/Content/Python/strand_field.py
+@@ -7,2 +7,3 @@ import unreal as E
+ from strand_surfaces import RELIEF
++import strand_weather
+ 
+@@ -15,6 +16,8 @@ NAMES = ['M_FieldSand', 'M_FieldSlate', 'M_FieldPine', 'M_FieldGorse', 'M_FieldM
+ 
+-WIND = """
++# It leans with the wind of the whole battle, further in each gust as that passes over, and quivers about there.
++WIND = strand_weather.GUST + """
+ float phase = dot(Pos.xy, float2(0.0018, 0.0031)) - Now * 2.2;
+-float gust = sin(phase) + 0.35*sin(2.7*phase + Now*1.3);
+-return float3(1.6, -4.7, -0.5)*gust*Mask.y;
++float air = Wind.z*(1 + 1.6*Wind.w*Air.Gust(Pos.xy*.01, Wind.xy, Travel));
++float lean = min(18, 1.35*air), quiver = (3.2 + .55*air)*(sin(phase) + 0.35*sin(2.7*phase + Now*1.3));
++return (float3(Wind.xy*(lean + quiver), -.018*lean*lean - .5*sin(phase)))*Mask.y;
+ """
+@@ -151,3 +154,3 @@ def build(context, force=False):
+     def wind():
+-        output(WIND, {'Pos': pos(), 'Now': a.node(m, E.MaterialExpressionTime, -1150, 570),
++        output(WIND, {'Pos': pos(), 'Now': strand_weather.read(m, 'Flutter'), 'Wind': (strand_weather.read(m, 'Wind', 2050), ''), 'Travel': strand_weather.read(m, 'Travel', 2200),
+                       'Mask': a.uv(m, 4, 700)}, P.MP_WORLD_POSITION_OFFSET, 760)
+@@ -166,3 +169,3 @@ def build(context, force=False):
+     wet = {'WorldPos': pos(), 'Tide': a.node(m, E.MaterialExpressionScalarParameter, -900, 750,
+-                                           parameter_name='Tide', default_value=-1.5)}
++                                           parameter_name='Tide', default_value=-1.5), 'Soak': strand_weather.read(m, 'Soak')}
+     feed = {**wet, 'Depth': a.node(m, E.MaterialExpressionPixelDepth, -950, 620)}
+@@ -205,2 +208,4 @@ def build(context, force=False):
+         rain *= (1-smoothstep(1.7,3.4,lane))*smoothstep(305,360,G.y);
++        // and after rain in many more
++        rain = max(rain,Soak*smoothstep(.70-.13*Soak,.80-.13*Soak,churn));
+         pool = max(pool,rain);
+@@ -225,3 +230,3 @@ def build(context, force=False):
+         float forest = cover*(1-Habitat.y)*(1-max(max(road,track),path));
+-        float moisture = max(Habitat.z,1-smoothstep(.12,2.76,h-Tide));
++        float moisture = max(max(Habitat.z,.62*Soak),1-smoothstep(.12,2.76,h-Tide));
+         return float3(forest,closeup,1-moisture);""",
+@@ -387,4 +392,5 @@ def build(context, force=False):
+         damp=max(damp,.57*smoothstep(.54,.74,churn)*(1-smoothstep(.48,1.4,Walk.x))*Path.y);
+-        return float3(lane,paving,damp*(1-paving)*lane);
+-        """,{'WorldPos':surface_pos,'Path':lanes,'Ways':a.uv(m,6,720),'Walk':a.uv(m,7,810)},x=-790,y=-380)
++        damp=max(damp,Soak*(.45+.5*smoothstep(.45,.75,churn)));
++        return float3(lane,paving,damp*(1-.6*paving)*lane);
++        """,{'WorldPos':surface_pos,'Path':lanes,'Ways':a.uv(m,6,720),'Walk':a.uv(m,7,810),'Soak':strand_weather.read(m, 'Soak')},x=-790,y=-380)
+     detail = a.custom(m,a.NOISE + """
+diff --git a/unreal/Strand/Content/Python/strand_town.py b/unreal/Strand/Content/Python/strand_town.py
+index 3b6d005..e4ff4e0 100644
+--- a/unreal/Strand/Content/Python/strand_town.py
++++ b/unreal/Strand/Content/Python/strand_town.py
+@@ -30,3 +30,3 @@ IRON = 'float3 Q = WorldPos * 0.01; float Rust = smoothstep(0.44, 0.66, F.Fbm(Q.
+ CLOTH = 'float2 W = UV * 260; float Near = 1 - smoothstep(400, 1500, Depth); float Weave = 1 - Near * 0.14 * (1 - sin(W.x) * sin(W.y)); float3 Q = WorldPos * 0.01; return Tone * 2 * Weave * lerp(0.6, 1.02, F.Fbm(Q.xy * 1.1 + Q.z * 1.4)) * 0.62;'
+-FLAG = 'float T = saturate(UV.x), Ph = Time * 4.4 + dot(WorldPos.xy, float2(0.0031, 0.0047)); return float3(0.86, 0.5, 0.1) * (sin(T * 6 + UV.y * 1.7 - Ph) * 11 + sin(T * 11 - UV.y * 2 - Ph * 1.8) * 4) * T;'
++FLAG = 'float T = saturate(UV.x), Ph = Flutter * 4.4 + dot(WorldPos.xy, float2(0.0031, 0.0047)); return float3(0.86, 0.5, 0.1) * (sin(T * 6 + UV.y * 1.7 - Ph) * 11 + sin(T * 11 - UV.y * 2 - Ph * 1.8) * 4) * T;'
+ GLOW = 'float Flick = 0.86 + 0.09 * sin(Time * 7.3 + Seed * 40) + 0.05 * sin(Time * 17.1 + Seed * 90); return Tone * Tone * float3(1.25, 0.72, 0.34) * Flick * Strength;'
+@@ -96,3 +96,3 @@ def _materials(E, a, P, S, ISM, pictures):
+         a.out(a.custom(m, N + CLOTH, {**feed, 'UV': t, 'Depth': a.node(m, E.MaterialExpressionPixelDepth, -1200, 620)}), P.MP_BASE_COLOR); a.out(number(m, 0.92, 300), P.MP_ROUGHNESS); a.out(number(m, 0.2, 360), P.MP_SPECULAR)
+-        if name == 'Flag': a.out(a.custom(m, FLAG, {'UV': t, 'WorldPos': a.node(m, E.MaterialExpressionWorldPosition, -1200, 700, world_position_shader_offset=E.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS), 'Time': a.node(m, E.MaterialExpressionTime, -1200, 800)}, y=600), P.MP_WORLD_POSITION_OFFSET)
++        if name == 'Flag': a.out(a.custom(m, FLAG, {'UV': t, 'WorldPos': a.node(m, E.MaterialExpressionWorldPosition, -1200, 700, world_position_shader_offset=E.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS), 'Flutter': __import__('strand_weather').read(m, 'Flutter', 800)}, y=600), P.MP_WORLD_POSITION_OFFSET)
+         a.finish(m, *ISM)
+diff --git a/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp b/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp
+index ff7fced..2c59d27 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp
+@@ -327,3 +327,3 @@ void FFighter::Update(float Dt, const FHeroInput& In, FDragon& EnemyDragon)
+     if(!Battle.Story || Battle.Story->Feet[Battle.Player].Deck==EDeck::Ground) Speed *= SlopeSpeed(HeightAt(Pos.X + WX * 1.5f, Pos.Z + WZ * 1.5f) - Pos.Y);
+-	const float Drive = bDodging ? 27.f : 11.f;
++	const float Drive = bDodging ? 27.f : 11.f * (Speed * Speed < VX * VX + VZ * VZ ? Battle.Grip : 1.f);
+ 	VX = Toward(VX, WX * Speed, Drive, Dt); VZ = Toward(VZ, WZ * Speed, Drive, Dt);
+diff --git a/unreal/Strand/Source/Strand/Core/StrandSim.h b/unreal/Strand/Source/Strand/Core/StrandSim.h
+index e7022b0..2ce05f1 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandSim.h
++++ b/unreal/Strand/Source/Strand/Core/StrandSim.h
+@@ -145,2 +145,3 @@ public:
+ 	float EarX = 0, EarZ = 0, EarR = 90;
++	float Grip = 1;                                      // of a boot that has to stop: less on wet ground (StrandWeather.h)
+ 	std::vector<FBattleEvent> Events;                     // the renderer reads these after each step, then clears them
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.cpp b/unreal/Strand/Source/Strand/StrandBattle.cpp
+index 94529b2..54c9c8a 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.cpp
++++ b/unreal/Strand/Source/Strand/StrandBattle.cpp
+@@ -273,2 +273,3 @@ void AStrandBattle::Muster()
+ 	Caption = {}; CaptionLeft = 0; SpokenOrder = EOrder::None;
++	Weather.Muster(Seed>0 ? uint32(Seed) : uint32(FMath::Rand())+1u);
+ 	bOrbit = false;
+@@ -757,2 +758,3 @@ void AStrandBattle::BuildArmies()
+ 	Effects.Open(this, Keep);
++	Weather.Open(this, Keep); Effects.Air = &Weather.Air; Sound.Air = &Weather.Air;
+ 	Scorpions = MakeShared<FStrandScorpions>(); Scorpions->Open(*this);
+@@ -1037,4 +1039,6 @@ void AStrandBattle::Tick(float Dt)
+ 	if (bAwaitControl) Dt=1.f/30.f;
++	Weather.Hold(Phase == EStrandPhase::Paused);
+ 	Dt = FMath::Min(Dt, 0.05f); MessageLeft -= Dt; MarkLeft -= Dt; if (!Sim || !Dragons[0] || !Dragons[1]) return; Sound.Hold(Phase == EStrandPhase::Paused); if (Phase == EStrandPhase::Paused) return;
+ 	Clock += Dt; Shake = FMath::Max(0.f, Shake - Dt * 1.6f); const bool bField = Phase != EStrandPhase::Menu, bPlaying = Phase == EStrandPhase::Playing, bRider = bField && Hero().Kind == EHeroKind::Rider;
++	if (bField) { Weather.Before(*Sim, Dt); Sim->Grip = Weather.Air.Grip(); }
+ 	Sim->EarX = float(Eye.X) / 100.f; Sim->EarZ = float(Eye.Y) / 100.f; const double T0 = FPlatformTime::Seconds(); if (bField) Sim->Step(Dt); else Troupe.Warm(); DemoCost[4] += (FPlatformTime::Seconds() - T0) * 1000.0;
+@@ -1085,2 +1089,4 @@ void AStrandBattle::Tick(float Dt)
+ 	}
++	Weather.Frame(*Sim, *Dragons[0], *Dragons[1], Eye, bField ? Sound.Master * Sound.GetVolume(EBus::Effects) : 0.f, Dt);
++	[this](auto& Game) { if constexpr (requires { Game.Ruins.Damage; }) Weather.Air.Tell(Game.Ruins.Damage); }(*this);      // burning scenery, where it is hooked in
+ 	{ FEars Ears; Ears.Pos = {float(Eye.X) / 100.f, float(Eye.Z) / 100.f, float(Eye.Y) / 100.f}; Ears.bField = bField; Ears.Fighter = bField ? Fighter.Get() : nullptr; Ears.Riding = bRider ? Hero().Side : -1; Ears.Mine = Hero().Side; Sound.Tick(Dt, *Sim, *Dragons[0], *Dragons[1], Ears); }      // hears the events before they are cleared
+@@ -1860,6 +1866,7 @@ void AStrandBattle::ClearFog()
+ 	const float Above=CloudAbove(float(Eye.Z)*.01f);
+-	if (!GroundFog || FMath::Abs(Above-FogClear)<(Above<=0.f || Above>=1.f ? 1e-4f : .01f)) return;
+-	FogClear=Above;
+-	GroundFog->SetFogDensity(FogDeep*(1.f-Above));
+-	GroundFog->SetSecondFogDensity(FogLow*(1.f-Above));
++	const float Haze=Weather.Haze();
++	if (!GroundFog || (FMath::Abs(Above-FogClear)<(Above<=0.f || Above>=1.f ? 1e-4f : .01f) && FMath::Abs(Haze-Weather.HazeShown)<.005f)) return;
++	FogClear=Above; Weather.HazeShown=Haze;
++	GroundFog->SetFogDensity(FogDeep*Haze*(1.f-Above));
++	GroundFog->SetSecondFogDensity(FogLow*Haze*(1.f-Above));
+ }
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.h b/unreal/Strand/Source/Strand/StrandBattle.h
+index 2dd1cb2..3c05935 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.h
++++ b/unreal/Strand/Source/Strand/StrandBattle.h
+@@ -17,2 +17,3 @@
+ #include "StrandTroupe.h"
++#include "StrandWeatherView.h"
+ #include "StrandMounts.h"
+@@ -172,2 +173,3 @@ private:
+ 	float Clock = 0, Yaw = 0, Pitch = 0, Shake = 0, DragonHurt = 0, DragonClip[2] = {0, 0}, DragonBlend[2] = {0, 0}, Jaw[2] = {0, 0}; int32 DragonFalls = 0; bool bSnap = true, bWasDown = false;
++	FStrandWeather Weather;      // the wind and rain that everything shares
+ 	FVector Eye = FVector::ZeroVector;
+diff --git a/unreal/Strand/Source/Strand/StrandEffects.cpp b/unreal/Strand/Source/Strand/StrandEffects.cpp
+index 25f0d49..103ecec 100644
+--- a/unreal/Strand/Source/Strand/StrandEffects.cpp
++++ b/unreal/Strand/Source/Strand/StrandEffects.cpp
+@@ -301,5 +301,6 @@ void FStrandEffects::Frame(const FBattle& Battle, const FDragon& Pale, const FDr
+ {
+-	if (!Owner) return; Eye = InEye; const FDragon* Both[2] = {&Pale, &Rust}; Fx.Thick = FMath::Clamp(CVarHaze.GetValueOnGameThread(), 0.f, 3.f); Fx.Step(Battle, Both, FVec{float(Eye.X) / 100.f, float(Eye.Z) / 100.f, float(Eye.Y) / 100.f}, FVec{float(Look.X), float(Look.Z), float(Look.Y)}, Dt);
++	if (!Owner) return; Eye = InEye; const FDragon* Both[2] = {&Pale, &Rust}; Fx.Thick = FMath::Clamp(CVarHaze.GetValueOnGameThread(), 0.f, 3.f); if (Air) Air->Tell(Fx); Fx.Step(Battle, Both, FVec{float(Eye.X) / 100.f, float(Eye.Z) / 100.f, float(Eye.Y) / 100.f}, FVec{float(Look.X), float(Look.Z), float(Look.Y)}, Dt);
+ 	WindTime += Dt;
+ 	GroundDetail({float(Eye.X)*.01f,float(Eye.Z)*.01f,float(Eye.Y)*.01f});
++	if (Air) Air->Blow(Fx, Battle, {float(Eye.X)*.01f,float(Eye.Z)*.01f,float(Eye.Y)*.01f}, Dt);
+ 	// see-through things are drawn after the cloud, so each one high up is faded by the cloud that lies in front of it
+diff --git a/unreal/Strand/Source/Strand/StrandEffects.h b/unreal/Strand/Source/Strand/StrandEffects.h
+index 30b4181..da4dd4b 100644
+--- a/unreal/Strand/Source/Strand/StrandEffects.h
++++ b/unreal/Strand/Source/Strand/StrandEffects.h
+@@ -5,2 +5,3 @@
+ #include "Core/StrandFx.h"
++#include "Core/StrandWeather.h"
+ 
+@@ -26,2 +27,3 @@ public:
+ 	bool bBowView = false;
++	Strand::FWeather* Air = nullptr;      // whose wind and rain the effects follow
+ 	void Frame(const Strand::FBattle& Battle, const Strand::FDragon& Pale, const Strand::FDragon& Rust, const FVector& InEye, const FVector& Look, float Dt);
+diff --git a/unreal/Strand/Source/Strand/StrandSound.cpp b/unreal/Strand/Source/Strand/StrandSound.cpp
+index cc99e1a..11b455a 100644
+--- a/unreal/Strand/Source/Strand/StrandSound.cpp
++++ b/unreal/Strand/Source/Strand/StrandSound.cpp
+@@ -86,2 +86,3 @@ void FStrandSound::Tick(float Dt, const FBattle& Battle, const FDragon& Pale, co
+ 	if (!Owner) return; Clock += Dt; Scape.Update(Dt, Battle, Pale, Rust, Ears);
++	if (Air && Air->Now.Soak > .3f) for (FCue& C : Scape.Cues) if (C.Sound == ESound::StepSand && Air->Wetness(C.At) > .45f) C.Sound = ESound::StepMud;
+ 	for (int32 I = Waiting.Num() - 1; I >= 0; --I) if ((Waiting[I].Left -= Dt) <= 0.f) { Play(Waiting[I].Cue); Waiting.RemoveAtSwap(I); }
+diff --git a/unreal/Strand/Source/Strand/StrandSound.h b/unreal/Strand/Source/Strand/StrandSound.h
+index 9e553f2..9d15576 100644
+--- a/unreal/Strand/Source/Strand/StrandSound.h
++++ b/unreal/Strand/Source/Strand/StrandSound.h
+@@ -4,2 +4,3 @@
+ #include "Core/StrandSoundscape.h"
++#include "Core/StrandWeather.h"
+ 
+@@ -23,2 +24,3 @@ public:
+ 	float Master = 1.f;
++	const Strand::FWeather* Air = nullptr;      // steps on rain-soaked ground sound like mud
+ private:
