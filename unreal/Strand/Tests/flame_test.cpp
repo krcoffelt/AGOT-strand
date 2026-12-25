@@ -43,6 +43,17 @@ int main()
 	Check(Near.Flux > 100.f && Near.Flux < 300.f, "heat where it lands, kW a square metre", Near.Flux); Check(Far.Flux > 100.f && Far.Flux < 300.f, "and at 87 m", Far.Flux); Check(Near.Patches <= 24.f, "patches at once", Near.Patches); Check(Near.Wide > 1.5f && Near.Wide < 9.f, "widest patch, metres", Near.Wide);
 	// a wall stops it
 	const FRun Wall = Fly(15, 0.2f, 0, 3, 1 / 60.f, 30); Check(Wall.Rise < 30.01f, "a wall at 30 m: the farthest any of it gets", Wall.Rise); Check(Wall.Touches > 100, "and all of it strikes there", Wall.Touches);
+	// it comes in breaths, and no two are alike
+	{
+		FFlame F; FFlameWorld W; W.Ground = [](float, float) { return 0.f; }; const FVec M{0, 15, 0}, Hit = M + Heading(0, -0.5f) * 31.3f; std::vector<float> Tops; float Top = 0, Idle = 0, Longest = 0, Hot = 0, Cool = 1e9f;
+		for (int I = 0; I < 20 * 60; ++I)
+		{
+			F.Step(W, M, {}, Hit, {}, {}, true, 1 / 60.f); if (F.Force > 0.f) { Top = std::max(Top, F.Force); Idle = 0; } else { Idle += 1 / 60.f; Longest = std::max(Longest, Idle); if (Top > 0.f) { Tops.push_back(Top); Top = 0; } }
+			std::vector<FHotSpot> Now; F.Heat(Now); float Sum = 0; for (const FHotSpot& S : Now) Sum += S.Flux * S.Radius * S.Radius; if (I > 120) { Hot = std::max(Hot, Sum); Cool = std::min(Cool, Sum); }
+		}
+		Check(Tops.size() >= 7 && Tops.size() <= 14, "breaths in 20 seconds", double(Tops.size())); const auto [Lo, Hi] = std::minmax_element(Tops.begin(), Tops.end()); Check(*Hi - *Lo > 0.2f && *Lo > 0.4f, "difference between the strongest and the weakest", *Hi - *Lo);
+		Check(Longest > 0.25f && Longest < 1.1f, "longest pause, seconds", Longest); Check(Cool < 0.35f * Hot, "heat on the ground at its least, as a part of its most", Cool / Hot);
+	}
 	// it does not depend on the frame rate
 	for (float Rate : {30.f, 144.f, 11.f}) { const FRun R = Fly(25, 0.45f, 38, 4, 1 / Rate); Check(std::fabs(R.FirstTouch - Pass.FirstTouch) < 0.03f + 1.1f / Rate && std::fabs(float(R.Touches) / float(Pass.Touches) - 1.f) < 0.08f, "the same at another frame rate, first touch", R.FirstTouch); Check(R.bSound, "and sound, frames a second", Rate); }
 	Check(Near.bSound && Far.bSound && Pass.bSound && Slip.bSound && Wall.bSound, "every number stays sane and every fire ends", 1);
@@ -62,7 +73,7 @@ int main()
 	// the hardest turn that a rider still aims in, over the same ground
 	{
 		FFx G; FDragon A[2]{FDragon(0), FDragon(1)}; const FDragon* R[2] = {&A[0], &A[1]}; A[1].Pos = {X, HeightAt(X, Z) + 20, Z}; A[1].Speed = 34; float Wide = 0;
-		for (int I = 0; I < 200; ++I) { A[1].Aim = Heading(A[1].Yaw, -0.45f); A[1].Fly(B, 1 / 60.f, A[1].Yaw + 0.5f, 0, 0.5f, I > 20, false); G.Step(B, R, {0, 60, 0}, {0, 0, 1}, 1 / 60.f); for (auto& New : G.New) New.clear(); G.Marks.clear(); if (I > 110) Wide = std::max(Wide, (G.Jets[1].Flame.Land - A[1].Hit).Length()); }
+		for (int I = 0; I < 200; ++I) { A[1].Aim = Heading(A[1].Yaw, -0.45f); A[1].Fly(B, 1 / 60.f, A[1].Yaw + 0.5f, 0, 0.5f, I > 20, false); G.Step(B, R, {0, 60, 0}, {0, 0, 1}, 1 / 60.f); for (auto& New : G.New) New.clear(); G.Marks.clear(); if (const FFlame& U = G.Jets[1].Flame; U.bLanding && U.Blown > 0.95f && U.Force > 0.3f) Wide = std::max(Wide, (G.Jets[1].Flame.Land - A[1].Hit).Length()); }
 		Check(Wide < 30.f, "turning at 50 degrees a second at full reach: the same", Wide);
 	}
 

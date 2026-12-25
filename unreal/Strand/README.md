@@ -30,7 +30,7 @@ The dragon's body is worked out every frame in `Core/StrandBeast.cpp`: clips giv
 
 ### How dragonfire moves
 
-`Core/StrandFlame.cpp` works out the breath, and `Core/StrandFx.cpp` draws it with the same cards as before. Burning fuel leaves the jaws at 130 m/s on top of the dragon's own speed, falls, slows, and takes about a quarter of a second to cross 30 m and 0.8 seconds to cross 87 m. Hot gas torn off it swells, rises and cools into smoke. Fuel that strikes ground, water, a wall or a roof splashes and rolls along it. All numbers to tune are in `FFlameTuning` at the top of `Core/StrandFlame.h`, and `Tests/flame_test.cpp` checks it without Unreal.
+`Core/StrandFlame.cpp` works out the breath, and `Core/StrandFx.cpp` draws it with the same cards as before. A dragon that is asked for fire throws one breath after another: each swells, wavers and dies away in one to two seconds, and a pause of about half a second follows. Burning fuel leaves the jaws at 130 m/s on top of the dragon's own speed, falls, slows, and takes about a quarter of a second to cross 30 m and 0.8 seconds to cross 87 m. Hot gas torn off it swells, rises and cools into smoke. Fuel that strikes ground, water, a wall or a roof splashes and rolls along it. All numbers to tune are in `FFlameTuning` at the top of `Core/StrandFlame.h`, and `Tests/flame_test.cpp` checks it without Unreal.
 
 `FFx::Hot` lists what the fire heats at this moment, as patches with a middle, a radius and kW per square metre. `Jets[Side].Flame.Land` and `bLanding` say where the breath comes down and whether it does. The battle's rules still burn men at `FDragon::Hit`, at once and through houses.
 

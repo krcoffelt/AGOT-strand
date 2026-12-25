@@ -19,7 +19,7 @@ FVec Facing(const FFlameWorld& World, const FVec& P)      // the way out of the 
 FVec FFlame::Ball() { FVec V; do V = {Between(-1, 1), Between(-1, 1), Between(-1, 1)}; while (V.Dot(V) > 1.f); return V; }
 void FFlame::Reset()
 {
-	Puffs = {}; Touches.clear(); Smoke.clear(); Rand = FRandom{90210}; Valve = Owed = OwedGas = Clock = 0; SinceTouch = 9; NextFuel = 0; bWasOpen = bLanding = bAlive = false; Land = {}; Flight = 0.5f;
+	Puffs = {}; Touches.clear(); Smoke.clear(); Rand = FRandom{90210}; Lung = FRandom{4177}; Force = Throat = Blown = Length = Pause = Strength = Phase = Valve = Owed = OwedGas = Clock = 0; SinceTouch = 9; NextFuel = 0; bWasOpen = bLanding = bAlive = false; Land = {}; Flight = 0.5f;
 }
 
 // Which way to throw so that the fuel meets a target that moves: try, see how far the throw misses, and correct.
@@ -37,12 +37,25 @@ FVec FFlame::Throw(const FVec& Mouth, const FVec& MouthVel, const FVec& Target, 
 	return Way.Dot(Straight) > std::cos(Most) ? Way : Straight * std::cos(Most) + Aside.Unit() * std::sin(Most);
 }
 
+void FFlame::Lungs(bool bBreathing, float Dt)
+{
+	const auto Smooth = [](float V) { V = std::clamp(V, 0.f, 1.f); return V * V * (3.f - 2.f * V); }; const auto Pick = [this](float A, float B) { return A + (B - A) * Lung.Next(); };
+	if (bBreathing && (Valve <= 0.f || Blown > Length + Pause))
+	{
+		Blown = 0; Length = Pick(Tuning.ShortBreath, Tuning.LongBreath); Pause = Pick(Tuning.ShortPause, Tuning.LongPause); Strength = Pick(Tuning.WeakBreath, Tuning.StrongBreath); Phase = Pick(0.f, 6.2831853f);
+	}
+	Blown += Dt; Valve = bBreathing ? 1.f : std::max(0.f, Valve - Dt / Tuning.Closing);
+	// quickly up, then slowly out, and never steady in between
+	const float Waver = 1.f + 0.20f * std::sin(Blown * 9.7f + Phase) + 0.12f * std::sin(Blown * 23.f + Phase * 2.f);
+	Force = Valve * Strength * Smooth(Blown / Tuning.Swell) * (1.f - Smooth((Blown - 0.4f * Length) / (0.6f * Length))) * Waver; if (Force < 0.04f) Force = 0.f;
+	Throat = Valve * std::clamp((Blown - Length - Pause) / Tuning.Kindling + 1.f, 0.f, 1.f);
+}
 void FFlame::Spit(const FVec& Mouth, const FVec& MouthVel, const FVec& Way, float Late, const FFlameWorld& World)
 {
-	FPuff& P = Puffs[NextFuel]; NextFuel = (NextFuel + 1) % Fuel; P = {}; P.bOn = true; P.Seed = Rand.Next(); P.At = Mouth; P.Radius = Between(1.15f, 1.4f); P.Above = Tuning.FuelTemperature - AirHeat;
+	FPuff& P = Puffs[NextFuel]; NextFuel = (NextFuel + 1) % Fuel; P = {}; P.bOn = true; P.Seed = Rand.Next(); P.At = Mouth; P.Radius = Between(1.15f, 1.4f) * (0.7f + 0.4f * Force); P.Above = Tuning.FuelTemperature - AirHeat;
 	// the throat flutters, and the edge of the stream frays
-	const float Pulse = 1.f + 0.05f * std::sin(Clock * 41.f) + 0.03f * std::sin(Clock * 67.f + 1.f); FVec Dir = Way + Ball() * 0.016f + FVec{std::sin(Clock * 13.f), std::sin(Clock * 17.f + 2.f), std::sin(Clock * 11.f + 4.f)} * 0.006f;
-	P.Vel = Dir.Unit() * (Tuning.Speed * Pulse * (0.8f + 0.2f * Valve)) + MouthVel; if (Late > 0.f) MoveFuel(P, World, Late);
+	const float Pulse = 1.f + 0.05f * std::sin(Clock * 41.f) + 0.03f * std::sin(Clock * 67.f + 1.f); FVec Dir = Way + Ball() * Tuning.Fray + FVec{std::sin(Clock * 13.f), std::sin(Clock * 17.f + 2.f), std::sin(Clock * 11.f + 4.f)} * 0.006f;
+	P.Vel = Dir.Unit() * (Tuning.Speed * Pulse * (0.8f + 0.2f * std::min(1.1f, Force))) + MouthVel; if (Late > 0.f) MoveFuel(P, World, Late);
 }
 FPuff* FFlame::Cloud(const FVec& At, const FVec& Vel, float Radius, float Richness)
 {
@@ -63,7 +76,7 @@ void FFlame::Strike(FPuff& P, const FVec& Normal)
 void FFlame::MoveFuel(FPuff& P, const FFlameWorld& World, float Dt)
 {
 	const FVec Was = P.At; P.Age += Dt; const FVec Rel = P.Vel - World.Wind; P.Vel = World.Wind + Rel * (1.f / (1.f + Rel.Length() * Dt / Tuning.Carry)); P.Vel.Y -= Gravity * Dt; P.At = P.At + P.Vel * Dt;
-	P.Radius += Tuning.Spread * P.Vel.Length() * Dt * (0.8f + 0.4f * P.Seed); P.Spent = std::max(P.Spent, 0.85f * std::pow(std::min(1.f, P.Age / Tuning.BurnTime), 0.8f));
+	P.Radius += Tuning.Spread * P.Vel.Length() * Dt * (0.8f + 0.4f * P.Seed) / (1.f + 0.2f * P.Radius); P.Spent = std::max(P.Spent, 0.85f * std::pow(std::min(1.f, P.Age / Tuning.BurnTime), 0.8f));
 	float Enter; FVec Normal; if (World.Solid && World.Solid(Was, P.At, Enter, Normal)) { P.At = Was + (P.At - Was) * Enter; Strike(P, Normal); return; }
 	if (P.At.Y < World.Ground(P.At.X, P.At.Z))
 	{
@@ -102,12 +115,12 @@ void FFlame::Step(const FFlameWorld& World, const FVec& Mouth, const FVec& Mouth
 	}
 	for (int Part = 0; Part < Parts; ++Part)
 	{
-		Clock += H; SinceTouch += H; Valve = std::clamp(Valve + (bBreathing ? H : -H) / Tuning.Opening, 0.f, 1.f);
+		Clock += H; SinceTouch += H; Lungs(bBreathing, H);
 		for (size_t I = 0; I < Count; ++I) if (Puffs[I].bOn && (I < Fuel || Puffs[I].Age >= 0.f)) { if (I < Fuel) MoveFuel(Puffs[I], World, H); else MoveGas(Puffs[I], World, H); }
-		if (Valve > 0.f)      // thrown evenly in time, from where the jaws were at that moment, whatever the frame rate
+		if (Force > 0.f)      // thrown evenly in time, from where the jaws were at that moment, whatever the frame rate
 		{
-			// as many as the stream has places for while they cross to the target
-			const float Cross = Tuning.Carry / Tuning.Speed * (std::exp((Target - Mouth).Length() / Tuning.Carry) - 1.f), Rate = std::min(0.92f * float(Fuel) / std::clamp(1.25f * Cross, 0.12f, Tuning.BurnTime), 170.f); Owed += Rate * H;
+			// at full force as many as there are places for while they cross to the target
+			const float Cross = Tuning.Carry / Tuning.Speed * (std::exp((Target - Mouth).Length() / Tuning.Carry) - 1.f), Rate = std::min(0.92f * float(Fuel) / std::clamp(1.25f * Cross, 0.12f, Tuning.BurnTime), 170.f) * std::min(1.f, 0.65f + 0.35f * Force); Owed += Rate * H;
 			for (; Owed >= 1.f; Owed -= 1.f) { const float Late = std::min(H, (Owed - 1.f) / Rate), Q = (float(Part + 1) * H - Late) / Dt; Spit(From + (Mouth - From) * Q, MouthVel, Way, Late, World); }
 		}
 		for (OwedGas += Tuning.Shed * H; OwedGas >= 1.f; OwedGas -= 1.f)
