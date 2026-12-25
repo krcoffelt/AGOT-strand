@@ -1,4 +1,4 @@
-// The new parts together, in the order in which AStrandBattle::Tick runs them once COMBINED.patch is in: the player's duel and his wounds, the saddle, the dragons'
+// The new parts together, in the order in which AStrandBattle::Tick runs them once COMBINED.patch is in: the player's duel and his wounds, the weather, the saddle, the dragons'
 // bodies, dragonfire and damage to the scenery. Each part has its own test; this one looks only at where they meet. From unreal/Strand:
 //   g++ -std=c++20 -O2 -ISource/Strand/Core Tests/combined_test.cpp Source/Strand/Core/*.cpp -o /tmp/combined && /tmp/combined Content/StrandData/
 #include "StrandClaws.h"
@@ -9,6 +9,7 @@
 #include "StrandMelee.h"
 #include "StrandSaddle.h"
 #include "StrandSiege.h"
+#include "StrandWeather.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -34,18 +35,23 @@ static bool Read(const std::string& Base, FBeastRig& Rig)
 }
 static double Ms(std::chrono::steady_clock::time_point From) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - From).count(); }
 
+// The patch gives FBattle its Grip. Without the patch there is nothing to set.
+template <class T> static auto Wet(T& B, float Grip, int) -> decltype(void(B.Grip)) { B.Grip = Grip; }
+template <class T> static void Wet(T&, float, long) {}
+
 // Everything that a frame of the game runs, apart from drawing. The members stand in the order they have in AStrandBattle, so they also go in that order.
 struct FGame
 {
 	std::unique_ptr<FBattle> Sim; std::unique_ptr<FFighter> Fighter; std::unique_ptr<FDragon> Dragons[2]; std::unique_ptr<FDuel> Duel; std::unique_ptr<FInjury> Injury;
-	FFx Fx; FDamage Ruins; FClaws Claws[2]; std::vector<FClaws*> All; FBeastWorld World; FClawInput Ask[2];
+	FWeather Air; EWeather Kind = EWeather::Dry; float Clock = 0; FFx Fx; FDamage Ruins; FClaws Claws[2]; std::vector<FClaws*> All; FBeastWorld World; FClawInput Ask[2];
 	FHeroInput In; FDuelInput Press; FCavalry Horses; FSaddle Saddle; FSaddleAsk Mount; bool bBody = true, bBind = false;
-	double Body = 0, Fire = 0, Damage = 0, Fight = 0; int Frames = 0;
+	double Body = 0, Fire = 0, Damage = 0, Fight = 0; int Frames = 0; double Sky = 0;
+	FGame() { Air.Survey(); }
 
 	void Muster(const FBeastRig (&Rigs)[2], uint32_t Seed, float Share = 1.f)
 	{      // as AStrandBattle::Muster with the patch
 		Injury.reset(); Duel.reset(); Fighter.reset(); Sim = std::make_unique<FBattle>(Seed, Share); for (int S = 0; S < 2; ++S) Dragons[S] = std::make_unique<FDragon>(S);
-		Fx.Reset(); Fx.Now += 60.f; Ruins.Reset(); Ruins.Changed.clear(); Saddle = FSaddle{}; Horses = FCavalry{}; Horses.Muster(60, Seed); All.clear();
+		Fx.Reset(); Fx.Now += 60.f; Ruins.Reset(); Ruins.Changed.clear(); Air.Reset(Seed, Kind); Clock = 0; Saddle = FSaddle{}; Horses = FCavalry{}; Horses.Muster(60, Seed); All.clear();
 		for (int S = 0; S < 2; ++S) { Claws[S].Bind(Dragons[S].get(), &Rigs[S], Rigs[S].Long); All.push_back(&Claws[S]); }
 		World.Ground = [](float X, float Z) { return HeightAt(X, Z); }; World.Water = [this](float, float) { return Sim->Tide; }; World.Block = [](float& X, float& Z, float R) { return PierPush(X, Z, R); };
 		World.Strike = [this](float X, float Z, float Yaw, float Range, float Half, float Harm, float Push, bool bBy, int Side) { return Sim->Maul(X, Z, Yaw, Range, Half, Harm, Side, Push, bBy); };
@@ -53,6 +59,8 @@ struct FGame
 	void Begin(int Hero) { Fighter = std::make_unique<FFighter>(*Sim, Heroes[size_t(Hero)]); Duel = std::make_unique<FDuel>(*Sim, *Fighter, 5u); Injury = std::make_unique<FInjury>(*Sim, *Fighter); Saddle.Muster(*Fighter, 5); }
 	void Tick(float Dt, bool bBattle = true)
 	{
+		Clock += Dt; const auto W0 = std::chrono::steady_clock::now(); Air.Step(Clock); Air.Carry(*Sim, Dt); Sky += Ms(W0);
+		Wet(*Sim, Air.Grip(), 0);
 		if (bBattle) Sim->Step(Dt);
 		if (Fighter)
 		{
@@ -79,7 +87,8 @@ struct FGame
 		Body += Ms(T1); const auto T2 = std::chrono::steady_clock::now();
 		const FDragon* const Both[2] = {Dragons[0].get(), Dragons[1].get()}; const FVec Eye = Fighter ? Fighter->Pos + FVec{0, 2, 0} : Dragons[0]->Pos;
 		for (const FBattleEvent& E : Sim->Events) Fx.Event(*Sim, E, Eye); Sim->Events.clear();
-		Fx.Step(*Sim, Both, Eye, {0, 0, 1}, Dt); Fire += Ms(T2);
+		const auto W1 = std::chrono::steady_clock::now(); for (int S = 0; S < 2; ++S) Air.Beat(*Dragons[S], S, Dt); Air.Tell(Ruins); Air.Tell(Fx); Sky += Ms(W1);
+		Fx.Step(*Sim, Both, Eye, {0, 0, 1}, Dt); Fire += Ms(T2); const auto W2 = std::chrono::steady_clock::now(); Air.Blow(Fx, *Sim, Eye, Dt); Sky += Ms(W2);
 		const auto T3 = std::chrono::steady_clock::now(); for (const FHotSpot& H : Fx.Hot) Ruins.Heat(H.At, H.Radius, H.Flux, Dt);
 		Ruins.Join(Fx.Town); Ruins.Step(Dt); Ruins.Show(Fx, Eye, Dt); Ruins.Changed.clear(); Ruins.Notes.clear(); Damage += Ms(T3);
 		for (auto& New : Fx.New) New.clear(); Fx.Marks.clear(); ++Frames;
@@ -94,9 +103,9 @@ struct FGame
 static FVec Ground(float X, float Z) { return {X, HeightAt(X, Z), Z}; }
 
 // A dragon flies over a row of tents and breathes: the neck follows the fire that is drawn, and only that fire sets the tents alight.
-static void Pass(const FBeastRig (&Rigs)[2], float Hz)
+static void Pass(const FBeastRig (&Rigs)[2], float Hz, EWeather Kind = EWeather::Dry)
 {
-	const float Dt = 1.f / Hz; FGame G; G.Muster(Rigs, 7, .06f); for (int I = 0; I < 40; ++I) G.Ruins.Add("tent_b", Ground(60.f + (I % 2 ? 6.f : -6.f), -200.f + 6.f * I), 0);
+	const float Dt = 1.f / Hz; FGame G; G.Kind = Kind; G.Muster(Rigs, 7, .06f); for (int I = 0; I < 40; ++I) G.Ruins.Add("tent_b", Ground(60.f + (I % 2 ? 6.f : -6.f), -200.f + 6.f * I), 0);
 	FDragon& D = *G.Dragons[1]; D.Pos = {60, HeightAt(60, -300) + 34.f, -300}; D.Yaw = 0; D.Speed = 40; G.Dragons[0]->Pos = {-900, 200, -900};
 	int Early = 0, Lit = 0, Hot = 0, Breaths = 0; float Hard = 0, Most = 0, Least = 9, Shut = 9, Wide = 0; bool bBlew = false, bFinite = true;
 	for (int I = 0; I < int(9 * Hz); ++I)
@@ -106,7 +115,8 @@ static void Pass(const FBeastRig (&Rigs)[2], float Hz)
 		if (F.Force > .3f && !bBlew) ++Breaths; bBlew = F.Force > .3f; Hard = std::max(Hard, F.Force); if (I > int(2 * Hz)) { Most = std::max(Most, F.Force); Least = std::min(Least, F.Force); }
 		const FBeastBody& B = G.Claws[1].Body; const float Open = std::acos(std::clamp(B.Up(Rigs[1].Jaw, {0, 0, 1}).Dot(B.Up(Rigs[1].Head, {0, 0, 1})), -1.f, 1.f)); if (I > int(2 * Hz)) { Shut = std::min(Shut, Open); Wide = std::max(Wide, Open); }
 	}
-	for (const FThing& T : G.Ruins.Things) Lit += T.Fuel < 1.f; std::printf("-- a pass over tents at %.0f Hz\n", Hz);
+	for (const FThing& T : G.Ruins.Things) Lit += T.Fuel < 1.f; std::printf("-- a pass over tents at %.0f Hz%s\n", Hz, Kind == EWeather::Storm ? ", in a storm" : "");
+	Check((G.Ruins.Rain > .5f) == (Kind == EWeather::Storm) && G.Ruins.Rain == G.Fx.Rain && G.Ruins.Breeze.X == G.Fx.Air.X, "fire and scenery feel the same weather. Rain", G.Ruins.Rain);
 	Check(bFinite, "every number is finite", bFinite); Check(Breaths >= 3 && Least < .05f && Most > .6f, "the fire comes in breaths. How many", Breaths); Check(Wide - Shut > .2f, "the jaw opens and shuts with them, radians", Wide - Shut);
 	Check(Early == 0, "nothing warms before the fire lands", Early); Check(Lit >= 4 && Lit < 40, "tents under the breath catch, the others do not. Tents alight", Lit);
 }
@@ -151,9 +161,9 @@ static void Wounded(const FBeastRig (&Rigs)[2])
 	G.Muster(Rigs, 4, .06f); Check(!G.Sim->OnPlayerHit, "a new battle leaves nothing of it behind", 0);
 }
 // The press at Stone Bridge with all of it running, and what each part costs.
-static void Press(const FBeastRig (&Rigs)[2])
+static void Press(const FBeastRig (&Rigs)[2], EWeather Kind)
 {
-	FGame G; G.Muster(Rigs, 948); G.Begin(0); EnterMelee(*G.Sim, G.Fighter.get(), *G.Dragons[0], *G.Dragons[1], 0); FFighter& F = *G.Fighter; for (int I = 0; I < 400; ++I) G.Ruins.Add(Makes()[size_t(I) % Makes().size()].Name, Ground(F.Pos.X + float(I % 20 - 10) * 11.f, F.Pos.Z + float(I / 20 - 10) * 11.f), float(I * 37 % 360));
+	FGame G; G.Kind = Kind; G.Muster(Rigs, 948); G.Begin(0); EnterMelee(*G.Sim, G.Fighter.get(), *G.Dragons[0], *G.Dragons[1], 0); FFighter& F = *G.Fighter; for (int I = 0; I < 400; ++I) G.Ruins.Add(Makes()[size_t(I) % Makes().size()].Name, Ground(F.Pos.X + float(I % 20 - 10) * 11.f, F.Pos.Z + float(I / 20 - 10) * 11.f), float(I * 37 % 360));
 	const int Kills = G.Sim->PlayerKills; bool bFinite = true; int Blows = 0;
 	for (int I = 0; I < 30 * 30; ++I)
 	{
@@ -162,8 +172,8 @@ static void Press(const FBeastRig (&Rigs)[2])
 		for (int S = 0; S < 2; ++S) { FDragon& D = *G.Dragons[S]; D.Fuel = 1; const FVec To = F.Pos + FVec{S ? 40.f : -40.f, 0, 40} - D.Pos; D.Aim = To * (1.f / std::max(1.f, To.Length())); G.Ask[S].WantYaw = std::atan2(To.X, To.Z); G.Ask[S].WantPitch = std::clamp((HeightAt(D.Pos.X, D.Pos.Z) + 55.f - D.Pos.Y) * .03f, -.5f, .5f); G.Ask[S].bFire = To.Length() < 130.f; }
 		G.Tick(1 / 30.f); Blows += G.Duel->bBegan; bFinite = bFinite && G.Finite();
 	}
-	int Changed = 0; for (const FThing& T : G.Ruins.Things) Changed += T.Look != EWreck::Whole; const double N = G.Frames; std::puts("-- the press at Stone Bridge, 30 s"); Check(bFinite, "every number is finite", bFinite); Check(Blows > 10 && G.Sim->PlayerKills > Kills, "the player strikes and kills. Kills", G.Sim->PlayerKills - Kills); Check(Changed > 0, "scenery burns or breaks. Things", Changed);
-	std::printf("milliseconds a frame: player %.3f, dragons %.3f, effects %.3f, damage %.3f\n", G.Fight / N, G.Body / N, G.Fire / N, G.Damage / N);
+	int Changed = 0; for (const FThing& T : G.Ruins.Things) Changed += T.Look != EWreck::Whole; const double N = G.Frames; std::puts(Kind == EWeather::Storm ? "-- the press at Stone Bridge, 30 s, in a storm" : "-- the press at Stone Bridge, 30 s"); Check(bFinite, "every number is finite", bFinite); Check(Blows > 10 && G.Sim->PlayerKills > Kills, "the player strikes and kills. Kills", G.Sim->PlayerKills - Kills); Check(Changed > 0, "scenery burns or breaks. Things", Changed);
+	std::printf("milliseconds a frame: player %.3f, dragons %.3f, effects %.3f, damage %.3f, weather %.3f\n", G.Fight / N, G.Body / N, G.Fire / N, G.Damage / N, G.Sky / N);
 }
 // The same duel in the siege, which is what the game starts in.
 static void InSiege()
@@ -180,6 +190,6 @@ int main(int Count, char** Words)
 {
 	const std::string Folder = Count > 1 ? Words[1] : "Content/StrandData/"; FBeastRig Rigs[2];
 	if (!Read(Folder + "dragon_pale", Rigs[0]) || !Read(Folder + "dragon_rust", Rigs[1])) { std::printf("cannot read the dragons in %s\n", Folder.c_str()); return 1; }
-	for (float Hz : {30.f, 60.f, 120.f}) Pass(Rigs, Hz); Landing(Rigs); Riding(Rigs); Wounded(Rigs); Press(Rigs); InSiege();
+	for (float Hz : {30.f, 60.f, 120.f}) Pass(Rigs, Hz); Pass(Rigs, 60.f, EWeather::Storm); Landing(Rigs); Riding(Rigs); Wounded(Rigs); Press(Rigs, EWeather::Dry); Press(Rigs, EWeather::Storm); InSiege();
 	std::puts(Bad ? "FAILED" : "all good"); return Bad ? 1 : 0;
 }
