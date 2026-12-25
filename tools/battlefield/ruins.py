@@ -161,7 +161,10 @@ def house(name, fire, blow):
         if fire:
             if b.slot in (CLOTH, GRASS, THATCH) or (barn and b.slot == PLASTER) or (round_ and roof and b.size[1] > 5): continue
             if roof and (b.slot == WOOD or not round_ or b.mid[1] > eaves + .75 + .5 * noise3(b.mid * .8)): continue      # a stone cone keeps its lowest courses
-            if b.slot == WOOD and b.sheet: continue                       # floors
+            if b.slot == WOOD and b.sheet:      # floors: only the ends of the boards are left, in the walls
+                if np.ptp(b.P[:, 1]) > .3 or barn: continue
+                f = b.fine(.2); m = f.P[f.F].mean(1); far = (b.hi - b.lo) / 2 - np.abs(m - b.mid); b = f.keep(np.minimum(far[:, 0], far[:, 2]) < .62 + .3 * noise3(m * 2.1 + seed))
+                if b is None: continue
             if b.slot == WOOD and b.mid[1] < eaves and b.size[0] < 1.9 and r.random() < .55 and not barn and b.mid[1] > .5: continue      # shutters and frames
         if b.sheet or (b.slot == STONE and b.bar and b.size[0] > 5) or b.slot == PLASTER:
             f = b.fine((.24 if not round_ else .45) if (b.sheet and len(b.F) < 4000) or (round_ and b.size[0] > 5) else 9.); m = f.P[f.F].mean(1); q = np.round(m / .21) * .21 if roof else m; on = m[:, 1] < crest(q) if not (roof and round_ and b.size[0] < 1) else np.ones(len(m), bool)
@@ -193,6 +196,11 @@ def house(name, fire, blow):
             for i in range(n):
                 p = a + e * (i + .5) / n + out * .15; h = float(wall(p[None])[0])
                 if h > .25: [s.block(p + UP * (h - .1 - .24 * k) + r.normal(0, .03, 3), (.2, .14, .19), turn(r.normal(size=3), r.normal(0, .22)), .035, 4, r.uniform(.55, .95) * A(1, .97, .9) * (r.uniform(.2, .55) if fire else 1)) for k in range(2)]
+        # stones in the corners, so that no daylight shows between two walls
+        for x in (-1, 1):
+            for z in (-1, 1):
+                p = A(x * (W - .37), 0, z * (D - .37)); h = float(wall(p[None])[0])
+                for y in np.arange(.2, h - .1, .4): s.block(p + UP * y, (.16, .205, .16), heading(r.normal(0, .05)), .03, 4, r.uniform(.5, .8) * A(1, .97, .9) * (r.uniform(.25, .5) if fire else 1))
     # what fell in, and what fell out on the side that was struck
     dust = ASH * .24 if fire else A(.27, .225, .17); kinds = ['tile'] * 9 + ['stone'] * 5 + ['lime'] * 3 + ['lath'] * 6 + ['beam'] * 2 if not barn else ['lath'] * 8 + ['beam'] * 3
     if fire: kinds = [k for k in kinds if k != 'lime']
