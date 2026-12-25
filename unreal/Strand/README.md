@@ -159,6 +159,7 @@ The 4096 × 4096 equipment textures use the local Poly Haven wood and leather sc
 - `Source/Strand/StrandGameMode.*`: menu, battle display, pause and result.
 - `Art`: source models. After changing them, run `python3 tools/battle/bake_unreal.py` from the repository root (needs numpy).
 - `Tests/sim_test.cpp`: run the rules without Unreal; the command is at the top of the file.
+- `Tests/run_tests.py`: builds and runs every `Tests/*_test.cpp` without Unreal; add `--battles` for the whole battles. GitHub runs both, see `.github/workflows`. A new `*_test.cpp` is picked up by itself.
 
 ## Using outside characters
 
