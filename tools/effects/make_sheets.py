@@ -1,6 +1,6 @@
 """Makes the battle's effect textures, unreal/Strand/Art/Textures/T_Fx_*.png. Everything in them is simulated here; nothing is bought.
 
-    python3 tools/effects/make_sheets.py            (needs numpy, pillow and g++; about four minutes)
+    python3 tools/effects/make_sheets.py            (needs numpy, pillow and g++; about twenty minutes)
     python3 tools/effects/make_sheets.py drops      only the sheet of mud, water and blood
 """
 import os, subprocess, sys, tempfile
@@ -8,20 +8,21 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, '..', '..', 'unreal', 'Strand', 'Art', 'Textures')
-SIZE, TILE = 2048, 256
+SIZE, TILE = 2048, 256      # of the drops. The gas sheets are twice as fine
+GAS, GRID = 4096, '208'
 
 
 def gas(names):
     with tempfile.TemporaryDirectory() as tmp:
         exe = os.path.join(tmp, 'gas'); subprocess.run(['g++', '-std=c++17', '-O3', '-march=native', '-ffast-math', '-fopenmp', os.path.join(HERE, 'gas.cpp'), '-o', exe], check=True)
-        jobs = [(n, subprocess.Popen([exe, n, os.path.join(tmp, n), '128'])) for n in names]
+        jobs = [(n, subprocess.Popen([exe, n, os.path.join(tmp, n), GRID])) for n in names]
         for n, j in jobs:
             if j.wait(): raise SystemExit(f'{n} failed')
         for n in names: save_gas(n, os.path.join(tmp, n))
 
 
 def save_gas(name, path):
-    a = np.fromfile(path, np.uint8).reshape(SIZE, SIZE, 4)
+    a = np.fromfile(path, np.uint8).reshape(GAS, GAS, 4)
     if name == 'smoke': Image.fromarray(a).save(os.path.join(OUT, 'T_Fx_Smoke.png'))
     else: Image.fromarray(a[..., :3]).save(os.path.join(OUT, f'T_Fx_{name.capitalize()}.png'))
 

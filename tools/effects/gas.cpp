@@ -1,7 +1,7 @@
 // Simulates burning gas and smoke on a 3D grid and writes each as a sheet of 64 pictures, for the battle's effects.
 //   g++ -std=c++17 -O3 -march=native -fopenmp tools/effects/gas.cpp -o /tmp/gas && /tmp/gas burst out.rgba
 // Kinds: burst (a ball of dragonfire rolling and burning out), flame (fire standing on the ground, loops), smoke (a puff that billows and thins).
-// Output: 2048 x 2048 RGBA bytes, 8 x 8 frames, first frame top left. tools/effects/make_sheets.py turns it into a texture.
+// Output: 4096 x 4096 RGBA bytes, 8 x 8 frames, first frame top left. tools/effects/make_sheets.py turns it into a texture.
 //   burst, flame: R heat given off (square root), G smoke cover, B light on the smoke from above, A 255
 //   smoke:        R light from the right, G light from above, B light from the left, A cover
 #include <algorithm>
@@ -96,7 +96,7 @@ struct FGas
 	void Flow(float Dt) { static Grid A, B, C, D, E; for (Grid* G : {&A, &B, &C, &D, &E}) G->resize(U.size()); Carry(U, A, 0.5f, 0, 0, Dt); Carry(V, B, 0, 0.5f, 0, Dt); Carry(W, C, 0, 0, 0.5f, Dt); Carry(Heat, D, 0, 0, 0, Dt); Carry(Soot, E, 0, 0, 0, Dt); U.swap(A); V.swap(B); W.swap(C); Heat.swap(D); Soot.swap(E); }
 };
 
-constexpr int Tile = 256, Across = 8, Frames = 64, Sheet = Tile * Across;
+constexpr int Tile = 512, Across = 8, Frames = 64, Sheet = Tile * Across;
 struct FShot { std::vector<float> C[4]; FShot() { for (auto& X : C) X.assign(Tile * Tile, 0.f); } };
 
 // looks straight through the gas. Light on the smoke comes from sums taken along each axis first.
@@ -135,7 +135,8 @@ int main(int Argc, char** Argv)
 	auto Each = [](auto&& Fn) {
 #pragma omp parallel for collapse(2)
 		for (int Z = 0; Z < NZ; ++Z) for (int Y = 0; Y < NY; ++Y) for (int X = 0; X < NX; ++X) Fn(Id(X, Y, Z), (X + 0.5f) * H - 0.5f, (Y + 0.5f) * H, (Z + 0.5f) * H - NZ * H * 0.5f); };
-	const int Lead = bFlame ? 90 : 0, Extra = bFlame ? 16 : 0, Sub = bFlame ? 2 : 3; const float Dt = (bFlame ? 0.020f : bBurst ? 0.0135f : 0.030f) / Sub;
+	const int Lead = bFlame ? 90 : 0, Extra = bFlame ? 16 : 0, Sub = std::max(1, (bFlame ? 2 : 3) * N / 128), Rounds = 22 * std::max(N, 128) / 128;      // a finer grid needs shorter steps, and longer to settle
+	const float Dt = (bFlame ? 0.020f : bBurst ? 0.0135f : 0.030f) / Sub;
 	if (!bFlame) Each([&](size_t I, float X, float Y, float Z)
 	{
 		Y -= bSmoke ? 0.42f : 0.46f; const float R = std::sqrt(X * X + Y * Y + Z * Z), Lump = Fbm(X * 7, Y * 7, Z * 7, 11), In = Smooth(0.03f, -0.03f, R - (bSmoke ? 0.17f : 0.155f) - Lump * 0.10f); G.Heat[I] = In * (bSmoke ? 0.5f : 1.05f + 0.35f * Lump); G.Soot[I] = In * (bSmoke ? 1.f : 0.15f);
@@ -156,9 +157,9 @@ int main(int Argc, char** Argv)
 			{
 				float& T = G.Heat[I]; const float Was = T; G.V[I] += Lift * T * Dt; T = std::max(0.f, T - Cool * Dt * (0.6f + 0.5f * T)); if (!bSmoke) G.Soot[I] += Smooth(0.02f, 0.2f, Was) * Smooth(0.75f, 0.25f, Was) * Dt * (bFlame ? 0.7f : 2.6f);
 				G.Soot[I] *= 1.f - Thin * Dt; const float K = 1.f - Drag * Dt; G.U[I] *= K; G.V[I] *= K; G.W[I] *= K;
-				if (Was > 0.02f || G.Soot[I] > 0.02f) { const float A = (bFlame ? 2.6f : bBurst ? 5.f : 0.8f) * Dt; G.U[I] += A * Noise(X * 14, Y * 14 - Now * 2, Z * 14 + Now, 71); G.V[I] += A * Noise(X * 14 + 7, Y * 14 - Now * 2, Z * 14 + Now, 73); G.W[I] += A * Noise(X * 14, Y * 14 - Now * 2 + 5, Z * 14 + Now, 79); }
+				if (Was > 0.02f || G.Soot[I] > 0.02f) { const float A = (bFlame ? 2.6f : bBurst ? 5.f : 0.8f) * Dt; G.U[I] += A * Noise(X * 14, Y * 14 - Now * 2, Z * 14 + Now, 71); G.V[I] += A * Noise(X * 14 + 7, Y * 14 - Now * 2, Z * 14 + Now, 73); G.W[I] += A * Noise(X * 14, Y * 14 - Now * 2 + 5, Z * 14 + Now, 79); const float Fine = N > 160 ? A * 0.6f : 0.f; if (Fine > 0.f) { G.U[I] += Fine * Noise(X * 33, Y * 33 - Now * 4, Z * 33, 83); G.V[I] += Fine * Noise(X * 33 + 7, Y * 33 - Now * 4, Z * 33, 89); G.W[I] += Fine * Noise(X * 33, Y * 33 - Now * 4 + 5, Z * 33, 97); } }      // folds that a coarse grid could not hold
 			});
-			G.Curl(bFlame ? 7.f : bBurst ? 9.f : 5.f, Dt); G.Settle(bBurst || bSmoke ? &G.Heat : nullptr, bBurst ? 7.f * (1.f - Age) : 1.6f * (1.f - Age), bFlame, 22); G.Flow(Dt);
+			G.Curl(bFlame ? 7.f : bBurst ? 9.f : 5.f, Dt); G.Settle(bBurst || bSmoke ? &G.Heat : nullptr, bBurst ? 7.f * (1.f - Age) : 1.6f * (1.f - Age), bFlame, Rounds); G.Flow(Dt);
 		}
 		if (F % 8 == 0) { std::fprintf(stderr, "%s %d\n", Kind.c_str(), F); }
 	}

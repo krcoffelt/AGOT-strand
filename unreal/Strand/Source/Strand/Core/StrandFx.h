@@ -2,6 +2,7 @@
 // It only reads the battle. Each thing is a card: a picture that is given a start, a speed and a life once, and is then moved by its material, so
 // that a card costs the processor nothing after the frame it is born. StrandEffects.cpp draws them and tools/effects/preview.cpp shows them without Unreal.
 #pragma once
+#include "StrandFlame.h"
 #include "StrandHeroes.h"
 #include "StrandTownFire.h"
 #include <array>
@@ -47,11 +48,14 @@ public:
 	void Scuff(const FBattle& B, const FVec& At, const FVec& Way, float Far);
 	void Guard(const FVec& At, const FVec& Facing);      // the player's own guard takes a blow
 
-	struct FJet { static constexpr size_t Size = 88; std::array<FCard, Size> Cards; FVec From, Run, Vel, Aim, Bow; float Front = 0, Back = 0, Flow = 0, Flight = 0.5f; bool bOn = false, bBlowing = false; };
-	std::array<FJet, 2> Jets;                            // each dragon's stream of fire, laid anew every frame. They own the first JetSlots places of the fire sheet.
+	struct FJet { static constexpr size_t Core = FFlame::Fuel, Size = FFlame::Count; std::array<FCard, Size> Cards; FFlame Flame; FVec Aim, Swing; bool bOn = false, bBlowing = false; };
+	std::array<FJet, 2> Jets;                            // each dragon's fire. StrandFlame moves it, and its cards are laid anew every frame. They own the first JetSlots places of the fire sheet.
+	std::vector<FHotSpot> Hot;                           // everything dragonfire heats at this moment: where the breath lies against ground, walls and roofs, and the ground it left burning. Filled by Step, for whoever works out what that does.
 	static constexpr int JetSlots = int(FJet::Size) * 2;
 	int Place(size_t Sheet, const FCard& C);             // the slot to draw a new card in: one whose card is over, or if there is none, the next in turn
 	float Thick = 1;                                     // how much haze and mist: 0 none, 1 as made, 2 twice as dense
+	FVec Air{2.3f, 0, -1.1f};                            // the wind, metres a second. It bends the breath and drives the fire through the town; smoke, dust and sparks keep a drift of their own
+	float Rain = 0;                                      // 0 to 1. The breath itself does not mind it, but what it leaves burning goes out sooner and the town catches more slowly
 	FTownFire Town;                                      // the houses across the river and which of them burn
 	float Now = 0;                                       // never goes back, even when a new battle starts
 	std::array<std::vector<FCard>, size_t(ESheet::Count)> New;      // born this step; whoever draws them clears these
@@ -63,6 +67,7 @@ private:
 	std::array<std::vector<float>, size_t(ESheet::Count)> Ends; std::array<int, size_t(ESheet::Count)> NextSlot{};      // when each slot is free again. Kept over a reset, because Now goes on.
 	struct FBed { FVec At; float Size, Birth, Life, Tint, NextFlame, NextSmoke; };
 	void Stream(const FBattle& B, const FDragon& D, int S, float Dt);
+	void Warm();
 	void Breath(const FBattle& B, const FDragon& D, int S, float Dt);
 	void Wind(const FBattle& B, const FDragon& D, int S, float Dt);
 	void Feet(const FBattle& B, const FVec& Eye, const FVec& Look);
@@ -85,7 +90,7 @@ private:
 	struct FColumn { FVec At; float Birth, Life, Power, Owed, NextFlame; };      // something that burns on the field for minutes
 	void Kindle(const FBattle& B, const FVec& At, float Life, float Power);
 	std::vector<FColumn> Fires; float NextFire = 0, OwedDust = 0, OwedVeil = 0; std::vector<std::array<float, 2>> OwedCamp;
-	std::vector<FBed> Burning; std::vector<float> WasPhase; std::vector<uint8_t> WasDead;
-	float OwedHaze = 0, OwedMist = 0; bool bFirstMist = true; float OwedPall = 0; std::vector<std::array<float, 3>> OwedTown; std::array<float, 2> OwedSmoke{}, OwedWind{}, Heat{}, WasFlap{}, NextBed{};
+	std::vector<FBed> Burning; std::vector<float> WasPhase, WasDead;
+	float OwedHaze = 0, OwedMist = 0; bool bFirstMist = true; float OwedPall = 0; std::vector<std::array<float, 3>> OwedTown; std::array<float, 2> OwedWind{}, Heat{}, WasFlap{}, NextBed{};
 };
 }
