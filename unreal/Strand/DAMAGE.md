@@ -11,9 +11,9 @@ Scenery now warms, catches fire and gives way where it stands, or is knocked dow
 
 **`StrandRuins` has never been compiled against Unreal.** It was only checked against stand-in headers.
 
-## 1. Put the models in place
+## 1. Build the models
 
-Copy the baked `.sprop` files into `unreal/Strand/Art/Town` and open the project in the editor once. `strand_town.py` then builds them like the rest of the town. To make them yourself, from `tools/battlefield` (needs numpy and takes a few minutes):
+The baked `.sprop` files are already in `unreal/Strand/Art/Town`. Open the project in the editor once. `strand_town.py` then builds them like the rest of the town. To make them again, from `tools/battlefield` (needs numpy and takes a few minutes):
 
     python ruins.py ../../unreal/Strand/Art/Town
     python ruins.py --check ../../unreal/Strand/Art/Town
