@@ -1,6 +1,6 @@
 # One build with pull requests 1 to 6
 
-This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. `COMBINED.patch` holds every hookup line for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md` and `DUEL.md`. Those files still explain how each part works and what its limits are.
+This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests from pull request 7. `COMBINED.patch` holds every hookup line for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md` and `DUEL.md`. Those files still explain how each part works and what its limits are.
 
 **None of this has been built or run in Unreal yet.** See "What was checked" at the end.
 
@@ -80,7 +80,7 @@ The dragonfire itself has no switch.
 
 ## What was checked, and how
 
-- All 36 engine-free tests that the six branches bring together pass with the patch applied.
+- The 35 shorter engine-free tests (50 runs) pass with the patch applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
 - `Tests/combined_test.cpp` is new. It runs the duel, saddle, dragon bodies, fire and damage in one loop, in the order of `Tick`: a pass over tents at 30, 60 and 120 frames a second, a landing among wagons, mounting and getting down, a new battle begun from the saddle, 30 seconds in the press, and the siege. It also ran clean under the address and undefined-behaviour sanitizers.
 - The patched files were put through clang with stand-ins for Unreal's headers. The patch adds no error to those the stand-ins cause by themselves. That catches wrong names and arguments, not what Unreal's own headers would refuse.
 - The patch applies, and comes out again, in a copy with Windows line endings.
