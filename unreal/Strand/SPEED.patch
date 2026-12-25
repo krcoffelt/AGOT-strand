@@ -1,0 +1,129 @@
+diff --git a/unreal/Strand/Source/Strand/Core/StrandSim.cpp b/unreal/Strand/Source/Strand/Core/StrandSim.cpp
+index 5bc65cd..c7b8581 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandSim.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandSim.cpp
+@@ -160,6 +160,7 @@ void AdvanceGait(float& Phase, float& Amp, float Distance, float Dt, float Respo
+ {
+ 	if (Dt <= 0.f) return;
+ 	Amp += (std::min(1.f, Distance / (3.9f * Dt)) - Amp) * Response;
++	if (Amp < 1e-12f) Amp = 0.f;      // left to decay it ends as a denormal number, which costs the processor a hundred times as much to add
+ 	if (Distance < .02f * Dt) return;
+ 	// The soldier kit's planted walk and run cycles cover 1.45*1.05 and 3.9*.70 metres.
+ 	// Mirror the renderer's idle/walk/run blends when shortening a step.
+@@ -174,7 +175,9 @@ void AdvanceGait(float& Phase, float& Amp, float Distance, float Dt, float Respo
+ 	// A shove on the first frame of a stride must not spin through a
+ 	// complete walk cycle while the actor is still at idle amplitude.
+ 	Stride=std::max(Stride*Legs,Distance/(Dt*2.45f));
+-	Phase = std::fmod(Phase + 2.f * Pi * Distance / Stride, 2.f * Pi);
++	// Under one turn a step, so one subtraction is the remainder, to the last bit.
++	Phase += 2.f * Pi * Distance / Stride;
++	if (Phase >= 2.f * Pi) Phase = Phase < 4.f * Pi ? Phase - 2.f * Pi : std::fmod(Phase, 2.f * Pi);
+ }
+ 
+ float SlopeSpeed(float Rise)
+@@ -195,7 +198,7 @@ FBattle::FBattle(uint32_t InSeed, float Scale) : Points{{{"Sept Hill", -10.f, -2
+ 	for (auto* V : {&Side, &Arm, &Out, &Struck, &Move, &Pressed, &Swinging}) V->assign(N, 0);
+ 	Act.assign(N, EAct::Ready); Taken.assign(N, FTaken{}); std::fill(Poise.begin(), Poise.end(), 1.f); std::fill(Breath.begin(), Breath.end(), 1.f);
+ 	Legs.assign(N, 1.f); for (int I = 0; I < Count; ++I) Legs[I] = FigureOf(I).Stride;
+-	Company.assign(N, -1); Slot.assign(N, 0); Target.assign(N, -1); NextIn.assign(N, -1); Head.assign(size_t(GX) * GZ, -1);
++	Company.assign(N, -1); Slot.assign(N, 0); Target.assign(N, -1); GroupOf.assign(N, -1); Standing.assign(N, FStander{}); Groups.reserve(N); Head.assign(size_t(GX) * GZ, -1);
+ 	for (FHoldPoint& P : Points) { P.Y = HeightAt(P.X, P.Z); P.Owner = &P == &Points[0] ? Attacker : Holder; P.Hold = P.Owner ? 1.f : -1.f; }
+ 	Muster(InSeed); Stamp.assign(N, 0.f); for (int I = 0; I < Count; ++I) Stamp[I] = StampOf(I, Seed[I]);
+ 	Out[Player] = 1; Health[Player] = 1.f; BuildGrid(); Census(); Look();
+@@ -276,8 +279,17 @@ void FBattle::SlotOf(const FCompany& U, int M, float& OutX, float& OutZ) const
+ int FBattle::CellOf(float AtX, float AtZ) const { return std::clamp(int((AtZ + HalfD) / Cell), 0, GZ - 1) * GX + std::clamp(int((AtX + HalfW) / Cell), 0, GX - 1); }
+ void FBattle::BuildGrid()
+ {
+-	std::fill(Head.begin(), Head.end(), -1);
+-	for (int I = 0; I <= Count; ++I) { if (Out[I] || Dead[I] > 0.f) continue; const int C = CellOf(X[I], Z[I]); NextIn[I] = Head[C]; Head[C] = I; }
++	for (const FGroup& G : Groups) Head[G.Where] = -1;
++	Groups.clear();
++	for (int I = 0; I <= Count; ++I)
++	{
++		GroupOf[I] = -1; if (Out[I] || Dead[I] > 0.f) continue;
++		const int C = CellOf(X[I], Z[I]); int G = Head[C];
++		if (G < 0) { G = Head[C] = int(Groups.size()); Groups.push_back({0, 0, C, 0}); }
++		GroupOf[I] = G; ++Groups[G].To; Groups[G].Sides |= uint8_t(1u << Side[I]);
++	}
++	int From = 0; for (FGroup& G : Groups) { const int Men = G.To; G.From = G.To = From; From += Men; }
++	for (int I = Count; I >= 0; --I) if (const int G = GroupOf[I]; G >= 0) Standing[Groups[G].To++] = {X[I], Z[I], I};
+ }
+ int FBattle::NearestFoe(float AtX, float AtZ, int ForSide, float Radius) const
+ {
+@@ -837,7 +849,7 @@ int FBattle::PickFoe(int I, float Radius) const
+ 		// Whoever the player looks in the eye takes it up with him.
+ 		if (K == Player && D < 16.f) { const float L = std::max(.1f, std::sqrt(D)); if (((X[I] - X[K]) * std::sin(Yaw[K]) + (Z[I] - Z[K]) * std::cos(Yaw[K])) > .9f * L) Score -= 1.2f; }
+ 		if (Score < Least) { Least = Score; Best = K; }
+-	});
++	}, uint8_t(1u << (1 - S)));      // most men have only friends about them
+ 	return Best;
+ }
+ // The guard that answers each attack: 0 in front of him, 1 over his head, 2 down by his legs, 3 with his own weapon.
+@@ -1019,14 +1031,19 @@ void FBattle::Think(int I, float Dt)
+ 	}
+ 	const float WayX = DX, WayZ = DZ, WayL = std::sqrt(DX*DX + DZ*DZ); int Ahead = 0;      // Ahead: friends standing close in front of him
+ 	const int C = CellOf(PX, PZ);
+-	for (int J = -1; J <= 1; ++J) for (int K = -1; K <= 1; ++K)
++	// Nobody has moved since BuildGrid. The nearest edge of a neighbouring cell is often out of reach (1.3 m), and then nobody in it can matter.
++	constexpr float Arm1 = 1.31f; const float InX = PX + HalfW - float(C % GX) * Cell, InZ = PZ + HalfD - float(C / GX) * Cell;
++	const int J0 = InZ > Arm1 ? 0 : -1, J1 = Cell - InZ > Arm1 ? 0 : 1, K0 = InX > Arm1 ? 0 : -1, K1 = Cell - InX > Arm1 ? 0 : 1;
++	for (int J = J0; J <= J1; ++J) for (int K = K0; K <= K1; ++K)
+ 	{
+ 		const int CC = C + J * GX + K; if (CC < 0 || CC >= GX * GZ) continue;
+-		for (int O = Head[CC]; O >= 0; O = NextIn[O])
++		const int G = Head[CC]; if (G < 0) continue;
++		for (int N = Groups[G].From; N < Groups[G].To; ++N)
+ 		{
+-			if (O == I || Out[O] || Dead[O] > 0.f || Act[O] == EAct::Down) continue;
+-			float A = PX - X[O], B = PZ - Z[O], D = A*A + B*B;
++			float A = PX - Standing[N].X, B = PZ - Standing[N].Z, D = A*A + B*B;
+ 			if (D > 1.69f) continue;
++			const int O = Standing[N].Who;
++			if (O == I || Out[O] || Dead[O] > 0.f || Act[O] == EAct::Down) continue;
+ 			if (D < 1.e-6f) { A = I < O ? -.001f : .001f; B = 0.f; D = 1.e-6f; }
+ 			const float L = std::sqrt(D), Into = -((VX[I] - VX[O]) * A + (VZ[I] - VZ[O]) * B) / L;
+ 			if (Side[O] == S && WayL > .3f && -(A*WayX + B*WayZ) > .5f * WayL * L) ++Ahead;
+diff --git a/unreal/Strand/Source/Strand/Core/StrandSim.h b/unreal/Strand/Source/Strand/Core/StrandSim.h
+index e7022b0..83d12e9 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandSim.h
++++ b/unreal/Strand/Source/Strand/Core/StrandSim.h
+@@ -123,7 +123,7 @@ public:
+ 	bool bGateShut = false;
+ 	void Drain(int ForSide, float Amount) { Drained[ForSide] += Amount; }
+ 	int NearestFoe(float AtX, float AtZ, int ForSide, float Radius) const;
+-	template <typename F> void Near(float AtX, float AtZ, float Radius, F&& Fn) const;
++	template <typename F> void Near(float AtX, float AtZ, float Radius, F&& Fn, uint8_t Wanted = 3) const;      // Wanted: skip cells without a man of these sides (bits), as they were when the step began
+ 	// Dead and on the way down, or lying there. A man on fire is already lost but still on his feet.
+ 	bool Falling(int I) const { return Dead[I] > 0.f && !(size_t(I) < Alight.size() && Alight[I] > 0.f); }
+ 
+@@ -186,7 +186,13 @@ private:
+ 	bool Heard(int I) const { const float A = X[I] - EarX, B = Z[I] - EarZ; return A * A + B * B < EarR * EarR; }
+ 	void Tell(EEvent Type, int Who, float High, float DirX, float DirZ, int BySide, EMet Met, float Strength, bool bKilled = false);      // an event on a man's body, if anyone is near enough to notice
+ 	int CellOf(float AtX, float AtZ) const;
+-	std::vector<int> Head, NextIn;
++	// Everyone on his feet, packed cell by cell, so that a search reads one short run of memory instead of hopping between men.
++	// Head is the cell's group, or -1 when nobody stands there. Only the cells used last step are cleared, not all 614,400.
++	// Within a cell the last man comes first. That order decides ties and the sequence of random numbers, so keep it.
++	struct FGroup { int From = 0, To = 0, Where = 0; uint8_t Sides = 0; };      // Sides: bit 0 and bit 1 for the armies that have a man in it
++	struct FStander { float X = 0, Z = 0; int Who = 0; };                       // where he stood when the step began
++	std::vector<int> Head, GroupOf;
++	std::vector<FGroup> Groups; std::vector<FStander> Standing;
+ 	std::vector<float> TurnRate;
+ 	std::vector<uint8_t> LastSwing;
+ 	std::vector<float> Alight;      // seconds a man killed by fire still runs before he goes down
+@@ -198,12 +204,13 @@ private:
+ 	mutable FRandom Rand;
+ };
+ 
+-template <typename F> void FBattle::Near(float AtX, float AtZ, float Radius, F&& Fn) const
++template <typename F> void FBattle::Near(float AtX, float AtZ, float Radius, F&& Fn, uint8_t Wanted) const
+ {
+ 	const int I0 = std::max(0, int((AtX - Radius + HalfW) / Cell)), I1 = std::min(GX - 1, int((AtX + Radius + HalfW) / Cell));
+ 	const int J0 = std::max(0, int((AtZ - Radius + HalfD) / Cell)), J1 = std::min(GZ - 1, int((AtZ + Radius + HalfD) / Cell));
+-	for (int J = J0; J <= J1; ++J) for (int I = I0; I <= I1; ++I) for (int K = Head[J * GX + I]; K >= 0; K = NextIn[K])
++	for (int J = J0; J <= J1; ++J) for (int I = I0; I <= I1; ++I) if (const int G = Head[J * GX + I]; G >= 0 && Groups[G].Sides & Wanted) for (int N = Groups[G].From; N < Groups[G].To; ++N)
+ 	{
++		const int K = Standing[N].Who;
+ 		if (Dead[K] > 0.f || Out[K]) continue;
+ 		const float A = X[K] - AtX, B = Z[K] - AtZ, D = A * A + B * B;
+ 		if (D <= Radius * Radius) Fn(K, D);
