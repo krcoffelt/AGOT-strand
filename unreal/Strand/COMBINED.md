@@ -1,6 +1,6 @@
-# One build with pull requests 1 to 6
+# One build with pull requests 1 to 7 and 9
 
-This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests from pull request 7. `COMBINED.patch` holds every hookup line for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md` and `DUEL.md`. Those files still explain how each part works and what its limits are.
+This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9). `COMBINED.patch` holds every hookup line of 3, 4 and 6 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md` and `DUEL.md`. Those files still explain how each part works and what its limits are.
 
 **None of this has been built or run in Unreal yet.** See "What was checked" at the end.
 
@@ -16,6 +16,12 @@ This branch holds the roadside verges (1), dragonfire (2), destruction and burn 
        git apply unreal/Strand/COMBINED.patch
 
    Do not apply `GAIT.patch` as well, and do not add the lines from `DAMAGE.md` or `DUEL.md`: they are already in it. To take it all out again: `git apply -R unreal/Strand/COMBINED.patch`.
+
+   Then add the faster rules, which change only `StrandSim`:
+
+       git apply unreal/Strand/SPEED.patch
+
+   The two patches do not touch the same files, so either can be put in or taken out alone. `SPEED.md` says how to time the battle with and without it.
 3. Generate the Visual Studio project files again (there are new source files) and build the editor target.
 4. Open the project once and wait for "ready" in the Output Log. This first start is long: it imports three larger effect textures, rewrites the fire and smoke materials and builds 98 ruin models.
 5. Look in the log for `things can be damaged` with a number above 0, and for shader errors in `M_Fx*`.
@@ -64,6 +70,7 @@ The verges are the one part that the patch does not place. Copy the six `.sprop`
 |---|---|
 | Soldier movement | `Strand.Gait 0`. The footwork fix stays |
 | Close combat | Take out the line in `Begin` that makes `Duel`. The old fighting comes back |
+| Faster rules | `git apply -R unreal/Strand/SPEED.patch` |
 | Damage | Take out the line `Ruins.Open`. Nothing is then found to damage |
 | Dragon movement | Set all eight numbers in `FBeastManner` (`Core/StrandBeastLife.h`) to 0 |
 | Finer fire textures | Set Maximum Texture Size to 2048 on `T_Fx_Burst`, `T_Fx_Flame` and `T_Fx_Smoke` |
@@ -80,7 +87,7 @@ The dragonfire itself has no switch.
 
 ## What was checked, and how
 
-- The 35 shorter engine-free tests (50 runs) pass with the patch applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
+- The 35 shorter engine-free tests of 1 to 7 (50 runs) pass with `COMBINED.patch` applied. All of them, with the speed test of 9, pass again with both patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
 - `Tests/combined_test.cpp` is new. It runs the duel, saddle, dragon bodies, fire and damage in one loop, in the order of `Tick`: a pass over tents at 30, 60 and 120 frames a second, a landing among wagons, mounting and getting down, a new battle begun from the saddle, 30 seconds in the press, and the siege. It also ran clean under the address and undefined-behaviour sanitizers.
 - The patched files were put through clang with stand-ins for Unreal's headers. The patch adds no error to those the stand-ins cause by themselves. That catches wrong names and arguments, not what Unreal's own headers would refuse.
 - The patch applies, and comes out again, in a copy with Windows line endings.
