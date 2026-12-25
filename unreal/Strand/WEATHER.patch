@@ -101,13 +101,30 @@ index e7022b0..2ce05f1 100644
 +	float Grip = 1;                                      // of a boot that has to stop: less on wet ground (StrandWeather.h)
  	std::vector<FBattleEvent> Events;                     // the renderer reads these after each step, then clears them
 diff --git a/unreal/Strand/Source/Strand/StrandBattle.cpp b/unreal/Strand/Source/Strand/StrandBattle.cpp
-index 94529b2..54c9c8a 100644
+index 94529b2..50ba262 100644
 --- a/unreal/Strand/Source/Strand/StrandBattle.cpp
 +++ b/unreal/Strand/Source/Strand/StrandBattle.cpp
 @@ -273,2 +273,3 @@ void AStrandBattle::Muster()
  	Caption = {}; CaptionLeft = 0; SpokenOrder = EOrder::None;
 +	Weather.Muster(Seed>0 ? uint32(Seed) : uint32(FMath::Rand())+1u);
  	bOrbit = false;
+@@ -368,9 +369,9 @@ void AStrandBattle::BuildField()
+ 	{
+-		auto* Weather = UMaterialInstanceDynamic::Create(M,this);
+-		Keep.Add(Weather);
+-		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),-.152f);
+-		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.018f);
+-		Weather->SetVectorParameterValue(TEXT("Noise_Strength"),FLinearColor(.84f,.225f,.078f,2.5f));
+-		Weather->SetVectorParameterValue(TEXT("Noise1_Coordinates"),FLinearColor(6.3f,5.9f,10.4f,7.f));
+-		Clouds->SetMaterial(Weather);
++		auto* Cover = UMaterialInstanceDynamic::Create(M,this);
++		Keep.Add(Cover);
++		Cover->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),-.152f);
++		Cover->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.018f);
++		Cover->SetVectorParameterValue(TEXT("Noise_Strength"),FLinearColor(.84f,.225f,.078f,2.5f));
++		Cover->SetVectorParameterValue(TEXT("Noise1_Coordinates"),FLinearColor(6.3f,5.9f,10.4f,7.f));
++		Clouds->SetMaterial(Cover);
+ 	}
 @@ -757,2 +758,3 @@ void AStrandBattle::BuildArmies()
  	Effects.Open(this, Keep);
 +	Weather.Open(this, Keep); Effects.Air = &Weather.Air; Sound.Air = &Weather.Air;
