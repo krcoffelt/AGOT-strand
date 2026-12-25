@@ -1,0 +1,38 @@
+# Fights the whole battle of 21,000 soldiers on seeds 1 to 4 (Tests/sim_test.cpp), which is slow, so only when a pull request or main
+# changes the rules. Start it by hand for any branch from the Actions tab.
+# The same on your own machine: python unreal/Strand/Tests/run_tests.py --battles
+name: Whole battles
+
+on:
+  push:
+    branches: [main]
+    paths: &rules
+      - unreal/Strand/Source/Strand/Core/**
+      - unreal/Strand/Tests/sim_test.cpp
+      - unreal/Strand/Tests/run_tests.py
+      - .github/workflows/battles.yml
+  pull_request:
+    paths: *rules
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: battles-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  battles:
+    name: Seeds 1 to 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /unreal/Strand/Source/Strand/Core/
+            /unreal/Strand/Tests/
+      - run: python3 unreal/Strand/Tests/run_tests.py --battles
