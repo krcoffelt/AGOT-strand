@@ -3,7 +3,6 @@
 #include "StrandGround.h"
 #include <cmath>
 #include <cstring>
-#include <queue>
 
 namespace Strand::Town
 {
@@ -372,6 +371,7 @@ float RoofAt(float X, float Z)
 }
 
 // ---------------------------------------------------------------- the streets
+namespace { constexpr int StepX[8] = {-1, 1, 0, 0, -1, 1, -1, 1}, StepZ[8] = {0, 0, -1, 1, -1, -1, 1, 1}; }      // the four straight steps, then the four across a corner
 const std::vector<unsigned char>& FWays::Ground(unsigned Open)
 {
 	std::vector<unsigned char>& F = Free[Open]; if (!F.empty()) return F;
@@ -386,32 +386,53 @@ const std::vector<unsigned char>& FWays::Ground(unsigned Open)
 	}
 	return F;
 }
+const std::vector<unsigned char>& FWays::Moves(unsigned Open)
+{
+	std::vector<unsigned char>& L = Legal[Open]; if (!L.empty()) return L;
+	const auto& F = Ground(Open); L.assign(size_t(NX) * NZ, 0);
+	for (int J = 0; J < NZ; ++J) for (int I = 0; I < NX; ++I) for (int K = 0; K < 8; ++K)
+	{
+		const int A = StepX[K], B = StepZ[K], At = J * NX + I; if (I + A < 0 || I + A >= NX || J + B < 0 || J + B >= NZ) continue;
+		if (F[At + B * NX + A] && !(A && B && (!F[At + A] || !F[At + B * NX]))) L[At] |= static_cast<unsigned char>(1u << K);      // no cutting corners
+	}
+	return L;
+}
 const FWays::FMap* FWays::Get(float ToX, float ToZ, unsigned Open)
 {
 	constexpr int Coarse = 8; ++Clock;
 	const int KX = std::clamp(int((ToX + ReachX) / Coarse), 0, int(2 * ReachX) / Coarse - 1), KZ = std::clamp(int((ToZ - NearZ) / Coarse), 0, int(FarZ - NearZ) / Coarse - 1), Key = (KZ * 64 + KX) * 16 + int(Open);
-	for (FMap& M : Maps) if (M.Key == Key) { M.Used = Clock; return &M; }
+	constexpr int Keys = ((int(FarZ - NearZ) / Coarse - 1) * 64 + 64) << Portals; if (Which.empty()) Which.assign(Keys, -1);
+	if (const int N = Which[Key]; N >= 0) { Maps[N].Used = Clock; return &Maps[N]; }
 	if (Budget <= 0) return nullptr;
 	--Budget;
 	if (Maps.size() < 64) Maps.emplace_back();
 	FMap& M = Maps.back().Key < 0 ? Maps.back() : *std::min_element(Maps.begin(), Maps.end(), [](const FMap& A, const FMap& B) { return A.Used < B.Used; });
-	M.Key = Key; M.Used = Clock; M.Far.assign(size_t(NX) * NZ, 1e9f);
+	if (M.Key >= 0) Which[M.Key] = -1;
+	Which[Key] = static_cast<signed char>(&M - Maps.data()); M.Key = Key; M.Used = Clock; M.Far.assign(size_t(NX) * NZ, 1e9f);
 	const auto& F = Ground(Open);
 	int From = -1; float Least = 1e9f; const float AtX = (KX + .5f) * Coarse - ReachX, AtZ = NearZ + (KZ + .5f) * Coarse;      // the nearest free ground to the place asked for
 	for (int J = std::max(0, (KZ - 1) * Coarse / Cell); J < std::min(NZ, (KZ + 2) * Coarse / Cell); ++J) for (int I = std::max(0, (KX - 1) * Coarse / Cell); I < std::min(NX, (KX + 2) * Coarse / Cell); ++I)
 		if (F[J * NX + I]) { const float D = std::hypot((I + .5f) * Cell - ReachX - AtX, NearZ + (J + .5f) * Cell - AtZ); if (D < Least) { Least = D; From = J * NX + I; } }
 	if (From < 0) return &M;
-	std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> Next; M.Far[From] = 0; Next.push({0.f, From});
-	while (!Next.empty())
+	// Work outwards in rings one straight step wide. No step is shorter than that, so nothing in a ring can shorten the way to
+	// another cell of the same ring, and the distances are the ones a sorted queue would find, without the sorting.
+	const unsigned char* Go = Moves(Open).data(); float* Far = M.Far.data(); constexpr int StepTo[8] = {-1, 1, -NX, NX, -NX - 1, -NX + 1, NX - 1, NX + 1}; constexpr float Straight = Cell, Diagonal = Cell * 1.414f;
+	auto Ring = [](float D) { return int(D * (1.f / Cell)); };
+	for (auto& W : Wave) W.clear();
+	Far[From] = 0; Wave[0].push_back(From);
+	for (int R = 0, Idle = 0; Idle < 3; ++R)
 	{
-		const auto [D, At] = Next.top(); Next.pop(); if (D > M.Far[At]) continue;
-		const int I = At % NX, J = At / NX;
-		for (int B = -1; B <= 1; ++B) for (int A = -1; A <= 1; ++A)
+		std::vector<int>& W = Wave[R % 3]; Idle = W.empty() ? Idle + 1 : 0;
+		for (const int At : W)
 		{
-			if ((!A && !B) || I + A < 0 || I + A >= NX || J + B < 0 || J + B >= NZ) continue;
-			const int To = At + B * NX + A; if (!F[To] || (A && B && (!F[At + A] || !F[At + B * NX]))) continue;
-			const float Go = D + Cell * (A && B ? 1.414f : 1.f); if (Go < M.Far[To]) { M.Far[To] = Go; Next.push({Go, To}); }
+			const float D = Far[At]; if (Ring(D) != R) continue;      // a shorter way was found, and it has been dealt with
+			for (int K = 0; K < 8; ++K) if (Go[At] >> K & 1)
+			{
+				const int To = At + StepTo[K]; const float Way = D + (K < 4 ? Straight : Diagonal);
+				if (Way < Far[To]) { Far[To] = Way; Wave[Ring(Way) % 3].push_back(To); }
+			}
 		}
+		W.clear();
 	}
 	return &M;
 }
