@@ -32,6 +32,8 @@ The dragon's body is worked out every frame in `Core/StrandBeast.cpp`: clips giv
 
 `Core/StrandFlame.cpp` works out the breath, and `Core/StrandFx.cpp` draws it with the same cards as before. A dragon that is asked for fire throws one breath after another: each swells, wavers and dies away in one to two seconds, and a pause of about half a second follows. Burning fuel leaves the jaws at 130 m/s on top of the dragon's own speed, falls, slows, and takes about a quarter of a second to cross 30 m and 0.8 seconds to cross 87 m. Hot gas torn off it swells, rises and cools into smoke. Fuel that strikes ground, water, a wall or a roof splashes and rolls along it. All numbers to tune are in `FFlameTuning` at the top of `Core/StrandFlame.h`, and `Tests/flame_test.cpp` checks it without Unreal.
 
+The pictures of flame and smoke are 4096 x 4096, 512 pixels a frame, about 43 MB of video memory for the three. `DETAIL` in `Content/Python/strand_effects.py` adds threads finer than that on every card, and fades them out where they would be too small to see. To save memory, set Maximum Texture Size to 2048 on `T_Fx_Burst`, `T_Fx_Flame` and `T_Fx_Smoke`; the threads stay.
+
 `FFx::Hot` lists what the fire heats at this moment, as patches with a middle, a radius and kW per square metre. `Jets[Side].Flame.Land` and `bLanding` say where the breath comes down and whether it does. The battle's rules still burn men at `FDragon::Hit`, at once and through houses.
 
 ### The castle's scorpions

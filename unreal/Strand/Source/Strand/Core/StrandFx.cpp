@@ -94,6 +94,12 @@ void FFx::Breath(const FBattle& B, const FDragon& D, int S, float Dt)
 	if (Rand.Next() < Dt * 60.f * F.Force) { FCard C; C.Look = ELook::Burst; C.Birth = Now; C.At = M + D.Aim * 0.4f; C.Vel = D.Vel + D.Aim * 16.f; C.Life = 0.14f; C.Size0 = 1.1f; C.Size1 = 2.2f; C.Seed = Rand.Next(); C.Tint = Tint; C.Strength = 1.4f; Add(C); }
 	// before the next one the fire gathers, and licks out between the teeth
 	if (Rand.Next() < Dt * 34.f * F.Throat) { FCard C; C.Look = ELook::Burst; C.Birth = Now; C.At = M + Ball(0.35f); C.Vel = D.Vel + D.Aim * Roll(1.f, 4.f) + FVec{0, Roll(1.f, 3.f), 0}; C.Life = Roll(0.2f, 0.35f); C.Size0 = 0.5f; C.Size1 = Roll(1.1f, 1.9f); C.Seed = Rand.Next(); C.Tint = Tint; C.Strength = 0.5f + 0.5f * F.Throat; Add(C); }
+	// embers: specks of soot that the burning gas carries up. The larger ones fall back, the finest drift with the wind until they go out
+	for (size_t K = FFlame::Fuel; K < FFlame::Count; ++K)
+	{
+		const FPuff& P = F.Puffs[K]; if (!P.bOn || P.Spent < 0.3f || Rand.Next() > Dt * 1.7f) continue; const float Fine = Rand.Next();
+		FCard C; C.Birth = Now; C.At = P.At + Ball(P.Radius * 0.8f); C.Vel = P.Vel * 0.6f + Ball(3.5f) + FVec{0, Roll(1.f, 4.f), 0}; C.Drag = Roll(0.7f, 1.8f); C.Lift = 1.6f - 4.f * (1.f - Fine); C.Life = Roll(0.9f, 1.6f) + 1.4f * Fine; C.Size0 = 0.03f + 0.05f * (1.f - Fine); C.Size1 = 0.012f; C.Floor = Surface(B, C.At.X, C.At.Z); C.Seed = Rand.Next(); C.Tint = Tint; New[size_t(ESheet::Spark)].push_back(C);
+	}
 	// a cloud that has stopped glowing goes on as dark smoke, at the speed and size it had
 	for (const FPuff& P : F.Smoke) if (Rand.Next() < 0.045f * P.Radius) { FCard C; C.Look = ELook::Smoke; C.Birth = Now; C.At = P.At; C.Vel = P.Vel + FVec{0, 1.f, 0}; C.Drag = 0.7f; C.Lift = 0.5f; C.Life = Roll(2.6f, 4.6f); C.Size0 = P.Radius * 2.2f; C.Size1 = C.Size0 + Roll(6.f, 11.f); C.Floor = Surface(B, P.At.X, P.At.Z); C.Seed = Rand.Next(); C.Strength = 0.6f; Add(C); }
 	for (const FFlameTouch& T : F.Touches) if (!Town.Houses.empty()) Town.Scorch(T.At, 2.f);
