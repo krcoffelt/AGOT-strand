@@ -62,7 +62,7 @@ The verges are the one part that the patch does not place. Copy the six `.sprop`
 
 **The siege,** `Play-Melee.cmd` (Jeyne at the walls), which is also what a plain start opens: play a minute on foot. Ladders, engines and the horse should still take over from the new combat. The dragons do not land here, so the field is the place for that.
 
-**Frame time.** The effects and the damage both come out of the 0.3 ms that `TEAM.md` gives Effects, and dragon bodies have 0.2 ms. On the cloud machine this was written on, with both dragons breathing over 400 damageable things in the full battle, the fire and other effects took about 0.4 ms a frame, the damage 0.06 ms and the dragons 0.15 ms. Soldier movement took 0.40 ms in its own test. So Effects may be over its limit. The graphics cost of the finer fire is not known at all.
+**Frame time.** The effects and the damage both come out of the 0.3 ms that `TEAM.md` gives Effects, and dragon bodies have 0.2 ms. On the cloud machine this was written on, with both dragons breathing over 400 damageable things in the full battle, the fire and other effects took about 0.16 ms a frame, the damage 0.06 ms and the dragons 0.12 ms. Soldier movement took 0.40 ms in its own test. So effects and damage together should fit, at about 0.22 ms. The graphics cost of the finer fire is not known at all.
 
 ## If one part is wrong
 
