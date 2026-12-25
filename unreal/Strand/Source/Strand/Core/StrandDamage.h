@@ -77,8 +77,13 @@ public:
 	void Strike(const FVec& At, const FVec& Way, float Energy, float Radius);   // Energy in kJ
 	void Kindle(int Thing);
 	void Join(FTownFire& Town);
-	void Step(float Dt, const FVec& Wind = {2.3f, 0, -1.1f});
+	void Step(float Dt) { Step(Dt, Breeze); }
+	void Step(float Dt, const FVec& Wind);
 	void Show(FFx& Fx, const FVec& Eye, float Dt);
+
+	// The weather, for whoever keeps it to set. Reset leaves it alone. Rain slows fire that spreads by itself, but not what Heat puts on a thing
+	FVec Breeze{2.3f, 0, -1.1f};                          // metres a second
+	float Rain = 0;                                       // 0 to 1
 
 	std::vector<FThing> Things;
 	std::vector<FBit> Bits;

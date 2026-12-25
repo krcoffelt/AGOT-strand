@@ -139,7 +139,7 @@ void FDamage::Step(float Dt, const FVec& Wind)
 {
 	if (Dt <= 0.f) return;
 	NextSpread -= Dt; if (NextSpread <= 0.f) { NextSpread = .25f; Spread(Wind); }
-	std::vector<int> Fell;
+	std::vector<int> Fell; const float Wet = Clamp01(Rain), Dry = 1.f - .6f * Wet;
 	for (size_t K = 0; K < Awake.size();)
 	{
 		const int I = Awake[K]; FThing& T = Things[size_t(I)]; const FStuff& S = StuffOf(T);
@@ -152,11 +152,11 @@ void FDamage::Step(float Dt, const FVec& Wind)
 		if (T.Flame <= 0.f && !T.bHeld && T.Warm >= S.Catch) Kindle(I);
 		if (T.Flame > 0.f)
 		{
-			const float Most = std::min(1.f, T.Fuel / .25f); T.Flame = std::min(Most, T.Flame + T.Flame * (1.05f - T.Flame) * Dt / S.Grow); T.Fuel = std::max(0.f, T.Fuel - T.Flame * Dt / S.Lasts);
+			const float Most = std::min(1.f, T.Fuel / .25f); T.Flame = std::min(Most, T.Flame + T.Flame * (1.05f - T.Flame) * Dt * Dry / S.Grow); T.Fuel = std::max(0.f, T.Fuel - T.Flame * Dt / S.Lasts);
 			if (T.Give >= 1.f && T.Look != EWreck::Razed && T.Fuel < (T.Look == EWreck::Burnt ? S.Ends : S.Falls)) Fell.push_back(I);
 			if (T.Fuel <= .02f) { T.Fuel = T.Flame = 0; T.Ember = 1; --Alight; Notes.push_back({EDamage::BurntOut, I, T.At, 0}); }
 		}
-		else if (T.Ember > 0.f) T.Ember = std::max(0.f, T.Ember - Dt / 150.f);
+		else if (T.Ember > 0.f) T.Ember = std::max(0.f, T.Ember - Dt * (1.f + Wet) / 150.f);
 		if (T.Give < 1.f)
 		{
 			T.Give = std::min(1.f, T.Give + Dt / S.Gives); Changed.push_back(I);
@@ -174,7 +174,7 @@ void FDamage::Step(float Dt, const FVec& Wind)
 // Everything that burns shines on what stands near, most of it down the wind
 void FDamage::Spread(const FVec& Wind)
 {
-	std::vector<int> Lit; for (int I : Awake) { FThing& T = Things[size_t(I)]; T.Near = 0; if (T.Flame > .1f) Lit.push_back(I); }
+	const float Dry = 1.f - .6f * Clamp01(Rain); std::vector<int> Lit; for (int I : Awake) { FThing& T = Things[size_t(I)]; T.Near = 0; if (T.Flame > .1f) Lit.push_back(I); }
 	for (int I : Lit)
 	{
 		const FThing& T = Things[size_t(I)]; const FMake& M = Makes()[size_t(T.Make)]; const FVec Heart = T.At + FVec{0, M.High * T.Scale * .6f, 0}; const float Power = StuffOf(T).Output * 1000.f * T.Flame * T.Scale * T.Scale, Wide = std::min(M.HalfX, M.HalfZ) * T.Scale;
@@ -185,7 +185,7 @@ void FDamage::Spread(const FVec& Wind)
 			const FVec To = FVec{O.At.X - T.At.X, 0, O.At.Z - T.At.Z}.Unit(); const float Lean = std::exp(std::clamp(To.Dot(Wind) * .22f, -.8f, .8f));
 			// its flames lick at what stands within their reach, and the wind bends them over
 			const float Lick = .6f * FlameTall(T) * Lean, Gap = std::max(0.f, Off - Wide) / Lick;
-			const float Flux = std::min(60.f, .3f * Power / (4.f * 3.14159265f * D * D) * Lean + 45.f * T.Flame * std::exp(-Gap * Gap)); if (Flux > .5f) { O.Near += Flux; Wake(K); }
+			const float Flux = Dry * std::min(60.f, .3f * Power / (4.f * 3.14159265f * D * D) * Lean + 45.f * T.Flame * std::exp(-Gap * Gap)); if (Flux > .5f) { O.Near += Flux; Wake(K); }
 		});
 	}
 }
