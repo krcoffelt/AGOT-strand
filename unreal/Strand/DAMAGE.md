@@ -44,6 +44,7 @@ Optional, in `FStrandScorpions::Happened`: `Game.Ruins.Bolt(E);`. For any other 
 - **Dragonfire.** `Frame` reads `FFx::Hot` from the new dragonfire (`Core/StrandFlame.h`) if it is there. If not, it uses `FDragon::Hit` while `bScorching`. The two branches can be merged in either order.
 - **The town's houses.** `FTownFire` still decides which of them catch. Each frame `FDamage::Join` writes `Town.Fire` to follow the fuel that is left, and lowers `Eaves` and `Ridge` in `Town.Houses` once the roof is in. `Reset` puts them back.
 - **Everything else** catches by its own heat and can pass fire to its neighbours, mostly down the wind.
+- **Weather.** `FDamage::Breeze` (metres a second) and `FDamage::Rain` (0 to 1) can be set at any time. Rain slows spreading and young fires by up to 60% and puts embers out up to twice as fast. Dragonfire lights things just as fast in it. Left alone, nothing changes.
 - **The battle is not touched.** For walking and for arrows, a ruin counts as the thing it replaces.
 
 ## What to look at
