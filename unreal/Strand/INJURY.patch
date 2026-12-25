@@ -1,0 +1,145 @@
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.cpp b/unreal/Strand/Source/Strand/StrandBattle.cpp
+index b47124b..159bb73 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.cpp
++++ b/unreal/Strand/Source/Strand/StrandBattle.cpp
+@@ -3,6 +3,7 @@
+ #include "StrandCavalry.h"
+ #include "StrandDuelInput.h"
+ #include "StrandField.h"
++#include "StrandInjuryInput.h"
+ #include "StrandScorpions.h"
+ #include "StrandSettings.h"
+ #include "Core/StrandMelee.h"
+@@ -264,10 +265,10 @@ void AStrandBattle::BeginPlay()
+ 		GShaderCompilingManager->FinishAllCompilation();
+ #endif
+ }
+-void AStrandBattle::EndPlay(const EEndPlayReason::Type Reason) { Duel.Reset(); Fighter.Reset(); Super::EndPlay(Reason); }
++void AStrandBattle::EndPlay(const EEndPlayReason::Type Reason) { Injury.Reset(); Duel.Reset(); Fighter.Reset(); Super::EndPlay(Reason); }
+ void AStrandBattle::Muster()
+ {
+-	Duel.Reset(); Fighter.Reset(); Story.Reset(); Troupe.Release();      // the fighter holds a reference to the old battle, so it goes first
++	Injury.Reset(); Duel.Reset(); Fighter.Reset(); Story.Reset(); Troupe.Release();      // the fighter holds a reference to the old battle, so it goes first
+ 	int32 Seed=0;
+ 	if (bMelee) FParse::Value(FCommandLine::Get(),TEXT("StrandSeed="),Seed);
+ 	Sim = MakeUnique<FBattle>(Seed>0 ? uint32(Seed) : uint32(FMath::Rand())+1u); for (int32 S = 0; S < 2; ++S) Dragons[S] = MakeUnique<FDragon>(S);
+@@ -304,6 +305,7 @@ void AStrandBattle::Begin(int32 InHero)
+     }
+     Yaw = Armies[Hero().Side].Dir > 0.f ? 0.f : UE_PI; Pitch = -0.1f; if (Hero().Kind != EHeroKind::Rider) Fighter = MakeUnique<FFighter>(*Sim, Hero()); else Sim->PlayerKills = 0;
+ 	if (Fighter) Duel = MakeUnique<FDuel>(*Sim, *Fighter, uint32(FMath::Rand()) + 1u);
++	if (Fighter) Injury = MakeUnique<FInjury>(*Sim, *Fighter);
+ 	if (bMelee && !Story)
+ 	{
+ 		EnterMelee(*Sim,Fighter.Get(),*Dragons[0],*Dragons[1],HeroIndex);
+@@ -1054,8 +1056,16 @@ void AStrandBattle::Tick(float Dt)
+ 			const int32 WasFallen = Fighter->Falls; if (Fighter->Draw > 0.f) LastDraw = Fighter->Draw;
+ 			const bool bOnFoot = Story ? !Story->Mounted && !Story->Engine && !Story->Climbing(Sim->Player) : !Cavalry->HidesPlayer();
+ 			if (Duel) In = Duel->Before(Dt, In, bDemo || bAwaitControl ? FDuelInput() : StrandDuelInput(UGameplayStatics::GetPlayerController(this, 0)), bOnFoot);
++			if (Injury) In = Injury->Before(Dt, In, !bDemo && !bAwaitControl && StrandBindInput(UGameplayStatics::GetPlayerController(this, 0)), bOnFoot, Duel ? &Duel->HeavyRecovery : nullptr);
+ 			if(Story) Fighter->Update(Dt,In,*Dragons[1-Hero().Side]); else Cavalry->Play(*this, Dt, In);      // calls Fighter->Update while the player is on foot
+ 			if (Duel) Duel->After(Dt, *Dragons[1 - Hero().Side]);
++			if (Injury)
++			{
++				Injury->After(Dt);
++				if (Injury->bExhale) Sound.Ask(ESound::Shout, Fighter->Pos, .35f);      // until there is a sharp breath to play
++				if (Injury->bRegrip || Injury->bBound) Sound.Ask(ESound::Mail, Fighter->Pos, .8f);
++				if (Injury->bBinding) Sound.Ask(ESound::Tack, Fighter->Pos, .7f);
++			}
+ 			if (Hero().Kind == EHeroKind::Bow)
+ 			{
+ 				BowRecovery = Fighter->bLoosed ? 1.f : FMath::Max(0.f, BowRecovery - Dt/.25f);
+@@ -1493,6 +1503,8 @@ void AStrandBattle::DrawArmies(float Dt)
+ 			for (auto& Attack : S.Attack) Attack=S.Shoot;
+ 			if (S.Dodge->Last>=Crowds[Crowd].Grip.Bank.Rows) S.Dodge=S.Block;
+ 		}
++		CloseCombat.Injury=Injury.Get();
++		const float Bloody=FMath::Max(F.Hurt,Injury ? .45f*Injury->Blood() : 0.f);      // it stays on him after the wound has passed
+ 		float A, C, Mix; Legs(S, F.Phase, F.Amp, bFirstPerson ? 0.f : 1.f, 0.42f, A, C, Mix);
+ 		const FVec Velocity=F.Velocity();
+ 		FStrandStride Base=Footing(S,F.Phase,F.Amp,F.Yaw,Velocity.X,Velocity.Z,
+@@ -1545,7 +1557,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 			const FQuat View = FRotationMatrix::MakeFromYZ(Camera->GetForwardVector(), Camera->GetUpVector()).ToQuat();
+ 			const float Carry=F.Hero.Kind==EHeroKind::Blade ? 7.f*(1.f-F.Guard) : 0.f;
+ 			const FVector Origin = Eye - View.RotateVector(FVector(0,-22,161+Carry));
+-			float PoseData[6] = {A, C, Mix, 0.f, 2.f, F.Hurt};
++			float PoseData[6] = {A, C, Mix, 0.f, 2.f, Bloody};
+ 			if (!F.IsDown())
+ 			{
+ 				// Brace the shield during guard, load the striking
+@@ -1571,9 +1583,9 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		else if (Crowds[Crowd].Detailed)
+ 		{
+ 			const float Row=float(CloseCombat.ThirdPerson(B,F,Crowds[Crowd].Rig,A,C,Mix,Base,Dt,Clock));
+-			Assemble(Crowds[Crowd],HeroIndex,At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}),Row,F.Yaw,2.f,F.Hurt);
++			Assemble(Crowds[Crowd],HeroIndex,At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}),Row,F.Yaw,2.f,Bloody);
+ 		}
+-		else ShowSoldier(Crowd, 0, At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}), F.Yaw, A, C, Mix, 2.f, F.Hurt, HeroIndex);
++		else ShowSoldier(Crowd, 0, At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}), F.Yaw, A, C, Mix, 2.f, Bloody, HeroIndex);
+ 	}
+ 	CloseCombat.Finish(B,Dt,Clock,Effects);
+ 	for (int32 I=0; I<FaceCount && HasHeads; ++I)
+@@ -1943,7 +1955,7 @@ void AStrandBattle::MoveCamera(float Dt)
+ 			const float Stride = Fighter->Phase;
+ 			const float Sway = Fighter->Amp * (1.f-.85f*Aim);
+ 			const float Dip = .13f * FMath::Sin(UE_PI * Fighter->Dodging());
+-			const float Bob=Height-Dip-.018f*Sway*FMath::Cos(2.f*Stride);
++			const float Bob=Height-Dip-(Injury ? Injury->Dip() : 0.f)-.018f*Sway*FMath::Cos(2.f*Stride);
+ 			const float Side=.014f*Sway*FMath::Sin(Stride);
+ 			if (bSnap) { CameraBob.Reset(Bob); CameraSide.Reset(Side); }
+ 			Want=Fighter->Pos+FVec{0,CameraBob.Follow(Bob,36.f,Dt),0}
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.h b/unreal/Strand/Source/Strand/StrandBattle.h
+index 2ba2b68..a477c2a 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.h
++++ b/unreal/Strand/Source/Strand/StrandBattle.h
+@@ -4,6 +4,7 @@
+ #include "Core/StrandBlur.h"
+ #include "Core/StrandDuel.h"
+ #include "Core/StrandHeroes.h"
++#include "Core/StrandInjury.h"
+ #include "Core/StrandResponse.h"
+ #include "Core/StrandDialogue.h"
+ #include "Core/StrandFaces.h"
+@@ -76,6 +77,7 @@ public:
+ 	int32 HeroIndex = 0, MarkKind = 0; float MarkLeft = 0, MessageLeft = 0; FString Message;
+ 	TUniquePtr<Strand::FBattle> Sim; TUniquePtr<Strand::FFighter> Fighter; TUniquePtr<Strand::FDragon> Dragons[2];
+ 	TUniquePtr<Strand::FDuel> Duel;      // holds references to the fighter and the battle, so it stands after them and goes before them
++	TUniquePtr<Strand::FInjury> Injury;      // and this goes round the duel
+ 	const Strand::FHero& Hero() const { return Strand::Town::IsSiege()?Strand::SiegeHero(HeroIndex):Strand::Heroes[HeroIndex]; }
+ 	FStrandSound Sound;
+ 	Strand::FUtterance Caption;
+diff --git a/unreal/Strand/Source/Strand/StrandCloseCombat.h b/unreal/Strand/Source/Strand/StrandCloseCombat.h
+index 2ede236..4537542 100644
+--- a/unreal/Strand/Source/Strand/StrandCloseCombat.h
++++ b/unreal/Strand/Source/Strand/StrandCloseCombat.h
+@@ -11,6 +11,7 @@
+ #include "Core/StrandTumble.h"
+ #include "Core/StrandCarriage.h"
+ #include "Core/StrandGait.h"
++#include "Core/StrandInjury.h"
+ #include "Core/StrandTrail.h"
+ 
+ // One row per fighter, shared by all material groups. An actor's simulation
+@@ -45,6 +46,7 @@ struct FStrandCloseCombat
+ 	struct FWalk { Strand::FCarriage Carriage; Strand::FGait Gait; float LastSeen=-1.f; };
+ 	TMap<int32,FWalk> Walks;
+ 	float Lively=1.f; // Strand.Gait
++	const Strand::FInjury* Injury=nullptr; // the player's. Set each frame before he is drawn
+ 	TMap<int32,float> Blows;
+ 	// Kept apart from the reactions: a body lies where it fell even after the camera has been elsewhere.
+ 	struct FFallen { Strand::FTumble Body; float LastSeen=-1.f, Landed=-99.f; };
+@@ -288,6 +290,7 @@ struct FStrandCloseCombat
+ 		FighterIds[Row]=B.Player;
+ 		float* M=Layer(B.Player,Rig,Row,Legs,A,C,Mix,Dt,Time,F.Yaw);
+ 		Trail.Note(B.Player,FVector4f(F.Pos.X,F.Pos.Y,F.Pos.Z,F.Yaw),1.05f);
++		if (Injury) Injury->Pose(M);
+ 		if (!F.IsDown())
+ 		{
+ 			Strand::FCombatant Actor{B.Player,int(F.Hero.Kind),F.Hero.Side,F.Pos,F.Yaw,1.05f,M};
+@@ -311,6 +314,7 @@ struct FStrandCloseCombat
+ 		if (Dt>.16f) Grip.Reset();
+ 		Grip.Sample(Pose,Dt,Left,Right,M,F);
+ 		Grip.Motion.Step(M,F,Dt,Heading,Pitch);
++		if (Injury) Injury->View(M);
+ 		// The hands move with their component, and Unreal knows where that was.
+ 		Trail.Note(HandsId,FVector4f(0,0,0,0),1.f);
+ 		Actors.Add(Strand::FCombatant{B.Player,int(F.Hero.Kind),F.Hero.Side,At,Heading,1.05f,M,true,Pitch});
