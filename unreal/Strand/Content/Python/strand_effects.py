@@ -40,12 +40,19 @@ float F = Look == 3 ? 2 + T * (When.y < 0.2 ? 12 : 50) : Look == 4 ? frac(When.z
 float In = Look == 3 ? min(1, (1 - T) * 5) : Look == 4 ? min(1, T * 6) * min(1, (1 - T) * 4) : Look >= 5 ? 1 : min(1, T * 7) * (1 - T) * (1 - T * 0.3);
 return float3(F, In * smoothstep(0.7, 2.2, Z / max(Size, 0.4)), Size);
 '''
-CARD_KIND = 'return float3(Force.z, Kind.x, Kind.y + (frac(When.z * 37) > 0.5 ? 100 : 0));'
+CARD_KIND = 'return float3(Force.z, Kind.x, Kind.y + (frac(When.z * 37) > 0.5 ? 100 : 0) + 200 * floor(When.z * 31));'      # look, mirrored or not, and one of 31 numbers that tell cards apart
 SHEET = '''
 struct FTap { float4 At(Texture2D T, SamplerState S, float2 UV, float N) { float2 G = float2(fmod(N, 8), floor(N / 8)); return T.Sample(S, (G + clamp(UV, 0.004, 0.996)) / 8); } }; FTap Tap;
 float F0 = floor(Show.x + 0.001) , Mix = saturate(Show.x - F0); F0 = clamp(F0, 0, 63);
 '''
 SOFT = 'float Soft = saturate((Behind - Depth) / max(15, Show.z * 22) + Bias) * Show.y;'
+# Folds and threads finer than the sheets hold, different on every card and carried upward as it burns. They bend the picture a little, then break up what
+# it shows. Fine goes to 0 where a thread would be smaller than about three pixels, so that nothing far away shimmers. tools/effects/preview.cpp has the same sums.
+DETAIL = '''
+struct FDetail { float Hash(float2 P) { P = frac(P * float2(0.1031, 0.1030)); P += dot(P, P.yx + 33.33); return frac((P.x + P.y) * P.x); } float Value(float2 P) { float2 I = floor(P), F = frac(P); F = F * F * (3 - 2 * F); return lerp(lerp(Hash(I), Hash(I + float2(1, 0)), F.x), lerp(Hash(I + float2(0, 1)), Hash(I + 1), F.x), F.y); } };
+FDetail Detail; float2 Grid = UV * 6 + floor((Kind.z + 0.25) / 200) * float2(7.31, 3.77) + float2(0, Show.x * 0.06); float Fine = saturate(1.6 - max(fwidth(UV.x), fwidth(UV.y)) * 100);
+float2 Bent = UV + (float2(Detail.Value(Grid), Detail.Value(Grid + 17.3)) - 0.5) * 0.05 * Fine; float Thread = Detail.Value(Grid * 3.1 + 5) * 0.7 + Detail.Value(Grid * 6.7) * 0.3;
+'''
 # More amber in the pale dragon's jet, more copper in the heavy mount's.
 FLAME = '''
 struct FFlame {
@@ -56,17 +63,19 @@ struct FFlame {
     }
 }; FFlame Flame;
 '''
-FIRE = SHEET + FLAME + SOFT.replace('Bias', '(Look > 3.5 ? 0.6 : 0.15)').join(['float Look = round(fmod(Kind.z + 0.25, 100) - 0.25);', '''
+FIRE = SHEET + DETAIL + FLAME + SOFT.replace('Bias', '(Look > 3.5 ? 0.6 : 0.15)').join(['float Look = round(fmod(Kind.z + 0.25, 100) - 0.25);', '''
 bool bStanding = Look > 3.5; float F1 = bStanding ? fmod(F0 + 1, 64) : min(F0 + 1, 63); float4 S;
-if (bStanding) S = lerp(Tap.At(Stand, StandSampler, UV, F0), Tap.At(Stand, StandSampler, UV, F1), Mix); else S = lerp(Tap.At(Roll, RollSampler, UV, F0), Tap.At(Roll, RollSampler, UV, F1), Mix);
+if (bStanding) S = lerp(Tap.At(Stand, StandSampler, Bent, F0), Tap.At(Stand, StandSampler, Bent, F1), Mix); else S = lerp(Tap.At(Roll, RollSampler, Bent, F0), Tap.At(Roll, RollSampler, Bent, F1), Mix);
+S.r *= lerp(1, 0.8 + 0.4 * Thread, bStanding ? Fine * 0.5 : Fine); S.g = saturate(S.g * (1 + (Thread * 2 - 1) * (1 - S.g) * Fine));
 float E = S.r * S.r * Kind.x * Soft, Cover = saturate(S.g * (bStanding ? 0.25 : 0.7) * Soft + E * 0.35);
 // Premultiply the radiance by coverage. Layered cards should keep their
 // rolling contours, even when looking along the axis of the jet.
 float3 Light = Flame.Of(min(1.24,E*1.08), Kind.y) * Glow * .43;
 return float4((float3(.057,.034,.023)*S.b + Light)*Cover, Cover);
 '''])
-SMOKE = SHEET + 'float Look = round(fmod(Kind.z + 0.25, 100) - 0.25);' + SOFT.replace('Bias', '0.1') + '''
-float4 S = lerp(Tap.At(Sheet, SheetSampler, UV, F0), Tap.At(Sheet, SheetSampler, UV, min(F0 + 1, 63)), Mix); if (Kind.z > 99) S.rb = S.br;
+SMOKE = SHEET + DETAIL + 'float Look = round(fmod(Kind.z + 0.25, 100) - 0.25);' + SOFT.replace('Bias', '0.1') + '''
+float4 S = lerp(Tap.At(Sheet, SheetSampler, Bent, F0), Tap.At(Sheet, SheetSampler, Bent, min(F0 + 1, 63)), Mix); if (fmod(Kind.z + 0.25, 200) > 99) S.rb = S.br;
+S.a = saturate(S.a * (1 + (Thread * 2 - 1) * (1 - S.a) * Fine)); S.rgb *= lerp(1, 0.82 + 0.36 * Thread, Fine);
 float Side = lerp(S.b, S.r, dot(Sun, ResolvedView.ViewRight) * 0.5 + 0.5), Cover = S.a * Kind.x * Soft;
 float3 Colour = Look < 0.5 ? float3(0.05, 0.047, 0.045) : Look < 1.5 ? float3(0.38, 0.30, 0.21) : float3(0.70, 0.72, 0.74); return float4(Colour * (0.3 + 0.35 * S.g + 0.6 * Side) * Cover, Cover);
 '''
