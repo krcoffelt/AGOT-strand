@@ -38,6 +38,14 @@ Six great mounted crossbows stand on the gate towers, the keep's front corners a
 
 `Core/StrandScorpion.cpp` holds the rules and every number, and `FScorpions::Mounts` the places: change it with the castle. `StrandScorpions.cpp` draws them. The models, the winding and the crew's moves are made by `tools/battle/scorpion.py` and `scorpion_crew.py`, the sounds by `tools/sound/scorpions.py`, and `Tests/scorpion_test.cpp` checks that straight flight is punished and a turn at the warning always saves you.
 
+### What keeps a dragon from moving like a machine
+
+`Core/StrandBeastLife.cpp` adds what an animal does unasked, and `Core/StrandBeast.cpp` bends the bones with it. Wingbeats come in bouts, each a little longer or shallower than the last, and between bouts it soars. The trunk bends with every stroke, the hind legs hang, tuck and kick one by one, and the head looks about. On foot no two steps are alike, hips and shoulders swing against each other and a footfall runs up the neck. Standing, it shifts its weight, moves a foot, sniffs the ground, looks over the field or shakes its head. Most of this stops while it bites, breathes fire or lands, and is toned down while you look out from its back.
+
+The eight numbers in `FBeastManner`, at the top of `Core/StrandBeastLife.h`, set how much of each: 1 is as made and 0 is off. Each dragon also has its own temper from its seed and size. The body times the wingbeats itself and writes them to `FDragon::Flap`, so the wing sound and the gusts keep to the wings you see. `FClaws::Blast` and `Draw` take the rhythm of the dragonfire: the neck draws back and the chest rises before a breath, and the neck and jaw go with the blast. `StrandMounts.cpp` fills them when `Core/StrandFlame.h` is in the project; without it the dragon breathes one steady breath.
+
+`Tests/life_test.cpp` checks this without Unreal, and `tools/dragonkit/motion_preview.cpp` films the real model walking, flying, landing and breathing fire.
+
 ## PS5 controller and settings
 
 Connect a DualSense or DualSense Edge to Windows via USB or Bluetooth and focus the game window. For a virtual controller through a remapper, pass `-NoDualSense` to disable the game's direct Windows input. Controller support covers input only. Adaptive trigger effects and haptics are not implemented.

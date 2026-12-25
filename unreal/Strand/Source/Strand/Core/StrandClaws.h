@@ -49,6 +49,7 @@ public:
 	bool CanLand(const FBeastWorld& World, FVec& Spot) const;              // looks for room ahead and below
 	FDragon* Dragon = nullptr; FBeastBody Body; float Length = 20.f; EStance Stance = EStance::Air; std::vector<FClawNote> Notes;      // Notes: what happened this frame
 	float Clock = 0, Fold = 0, GroundAmount = 0, BiteClock = -1, BiteWait = 0, GroundSpeed = 0; FClaws *Prey = nullptr, *Holder = nullptr; FVec Knock;      // Knock: speed given by blows, dying away
+	float Blast = -1, Draw = 0;                                            // the rhythm of the fire, from whoever draws it, before Show: FFlame::Force and FFlame::Throat. Below 0: not known, and it breathes one steady breath
 	bool bRidden = false;                                                  // the player looks out from its back
 	int Gripped() const { return GripJoint; }                              // the joint of the prey the jaws are on
 	float Mass() const { return Length * Length; }
