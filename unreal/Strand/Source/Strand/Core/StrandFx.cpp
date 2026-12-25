@@ -48,7 +48,7 @@ void FFx::Stream(const FBattle& B, const FDragon& D, int S, float Dt)
 	FJet& J = Jets[S]; FFlame& F = J.Flame; const FVec M = D.Mouth(); if (!D.bBreathing && !F.bAlive) { F.Touches.clear(); F.Smoke.clear(); F.bLanding = false; J.bOn = false; return; }
 	// only the houses that this breath can reach
 	std::vector<const FHouse*> Near; for (const FHouse& H : Town.Houses) if ((H.At - M).Length() < 190.f) Near.push_back(&H);
-	FFlameWorld World; World.Wind = {2.3f, 0, -1.1f}; World.Ground = [&B](float X, float Z) { return Surface(B, X, Z); };
+	FFlameWorld World; World.Wind = Air; World.Ground = [&B](float X, float Z) { return Surface(B, X, Z); };
 	World.Solid = [&B, &Near](const FVec& From, const FVec& To, float& Enter, FVec& Normal)
 	{
 		const FVec V = To - From; bool bHit = false; Enter = 2.f;
@@ -112,7 +112,7 @@ void FFx::Breath(const FBattle& B, const FDragon& D, int S, float Dt)
 	if (Now >= NextBed[S] && Land.Y < G + 1.5f)      // on the ground, not on a wall or a roof
 	{
 		NextBed[S] = Now + 0.045f; const FVec P{Land.X + Flat.X * 2.f + Roll(-4.f, 4.f), 0, Land.Z + Flat.Z * 2.f + Roll(-4.f, 4.f)}; int Close = 0; for (const FBed& Q : Burning) Close += std::hypot(Q.At.X - P.X, Q.At.Z - P.Z) < 1.9f; if (Close >= 2) return;
-		FBed Q; Q.At = {P.X, HeightAt(P.X, P.Z), P.Z}; Q.Size = Roll(3.2f, 6.4f); Q.Birth = Now; Q.Life = Roll(7.f, 15.f) * (1.f - 0.6f * Wet); Q.Tint = Tint; Q.NextFlame = Now; Q.NextSmoke = Now + Roll(0.3f, 2.f); if (Burning.size() >= MaxBeds) Burning.erase(Burning.begin()); Burning.push_back(Q);
+		FBed Q; Q.At = {P.X, HeightAt(P.X, P.Z), P.Z}; Q.Size = Roll(3.2f, 6.4f); Q.Birth = Now; Q.Life = Roll(7.f, 15.f) * (1.f - 0.6f * Wet) * (1.f - 0.45f * std::clamp(Rain, 0.f, 1.f)); Q.Tint = Tint; Q.NextFlame = Now; Q.NextSmoke = Now + Roll(0.3f, 2.f); if (Burning.size() >= MaxBeds) Burning.erase(Burning.begin()); Burning.push_back(Q);
 		Kindle(B, Q.At, Roll(120.f, 200.f), Roll(0.7f, 1.f));
 		if (Close == 0) Marks.push_back({Q.At, Roll(5.5f, 8.f), Roll(0.f, 6.283f), Now, Tint, false});
 	}
@@ -144,7 +144,7 @@ void FFx::Warm()
 // ---------------------------------------------------------------- the burning town
 void FFx::TownFires(const FVec& Eye, float Dt)
 {
-	if (Town.Houses.empty()) return; Town.Step(Dt); OwedTown.resize(Town.Houses.size()); if (!Town.Alight) return;
+	if (Town.Houses.empty()) return; Town.Air = Air; Town.Rain = Rain; Town.Step(Dt); OwedTown.resize(Town.Houses.size()); if (!Town.Alight) return;
 	constexpr float FlameLife = 2.2f, SmokeLife = 26.f, PallLife = 28.f; const FVec Wind{2.3f, 0, -1.1f}; auto& Hang = New[size_t(ESheet::Pall)];
 	const float Few = std::min(1.f, float(FTownFire::Later) / float(Town.Alight)), Big = 1.f / std::sqrt(Few);      // when a whole quarter burns, each house gets fewer and larger cards, so that the cost stays level
 	for (size_t I = 0; I < Town.Houses.size(); ++I)
@@ -252,7 +252,7 @@ void FFx::Shot(const FBattle& B, const FShotEvent& E)
 	case EShot::Wreck:
 		for (int I = 0; I < 16; ++I) { FCard C; C.Look = ELook::Burst; C.Birth = Now; C.At = E.At + Ball(1.3f); C.Vel = Ball(4.f) + FVec{0, Roll(1.f, 5.f), 0}; C.Drag = 1.8f; C.Lift = 3.f; C.Life = Roll(0.6f, 1.3f); C.Size0 = Roll(1.f, 2.f); C.Size1 = Roll(3.f, 6.f); C.Seed = Rand.Next(); C.Tint = float(1 - B.Engines->Holder); Add(C); }
 		Splinters(E.At, {0, 1, 0}, 22, 9.f); Sparks(E.At, {0, 1, 0}, 40, 9.f);
-		for (int I = 0; I < 5; ++I) { FBed Q; Q.At = E.At + FVec{Roll(-1.6f, 1.6f), I < 3 ? -2.05f : -0.6f, Roll(-1.6f, 1.6f)}; Q.Size = Roll(1.7f, 3.2f); Q.Birth = Now; Q.Life = Roll(16.f, 34.f); Q.Tint = float(1 - B.Engines->Holder); Q.NextFlame = Now; Q.NextSmoke = Now + Roll(0.2f, 1.f); if (Burning.size() >= MaxBeds) Burning.erase(Burning.begin()); Burning.push_back(Q); }
+		for (int I = 0; I < 5; ++I) { FBed Q; Q.At = E.At + FVec{Roll(-1.6f, 1.6f), I < 3 ? -2.05f : -0.6f, Roll(-1.6f, 1.6f)}; Q.Size = Roll(1.7f, 3.2f); Q.Birth = Now; Q.Life = Roll(16.f, 34.f) * (1.f - 0.45f * std::clamp(Rain, 0.f, 1.f)); Q.Tint = float(1 - B.Engines->Holder); Q.NextFlame = Now; Q.NextSmoke = Now + Roll(0.2f, 1.f); if (Burning.size() >= MaxBeds) Burning.erase(Burning.begin()); Burning.push_back(Q); }
 		break;
 	default: break;
 	}

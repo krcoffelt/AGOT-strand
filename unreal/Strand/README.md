@@ -34,7 +34,7 @@ The dragon's body is worked out every frame in `Core/StrandBeast.cpp`: clips giv
 
 The pictures of flame and smoke are 4096 x 4096, 512 pixels a frame, about 43 MB of video memory for the three. `DETAIL` in `Content/Python/strand_effects.py` adds threads finer than that on every card, and fades them out where they would be too small to see. To save memory, set Maximum Texture Size to 2048 on `T_Fx_Burst`, `T_Fx_Flame` and `T_Fx_Smoke`; the threads stay.
 
-`FFx::Hot` lists what the fire heats at this moment, as patches with a middle, a radius and kW per square metre. `Jets[Side].Flame.Land` and `bLanding` say where the breath comes down and whether it does. The battle's rules still burn men at `FDragon::Hit`, at once and through houses.
+`FFx::Hot` lists what the fire heats at this moment, as patches with a middle, a radius and kW per square metre. `FFx::Air` is the wind in metres a second and `FFx::Rain` runs from 0 to 1. Wind bends the breath and, once it blows harder than the usual breeze, carries the town's fire downwind. Rain leaves the breath alone, but what it sets alight burns up to 45% shorter and roofs catch up to 2.5 times more slowly. `Jets[Side].Flame.Land` and `bLanding` say where the breath comes down and whether it does. The battle's rules still burn men at `FDragon::Hit`, at once and through houses.
 
 ### The castle's scorpions
 
