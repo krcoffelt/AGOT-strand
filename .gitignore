@@ -1,0 +1,20 @@
+.netlify/
+dist/
+node_modules/
+.shots/
+__pycache__/
+
+# Local configuration, credentials and scratch exports
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+*.zip
+*.obj
+*.exe
+*.rsp
+sample.wav
