@@ -8,6 +8,7 @@ Our own model, made from scratch: no downloaded mesh, picture or animation.
 - `hair.py`: grows mane, forelock and tail. `coat.py`: paints the coats, relief and eyes.
 - `tack.py`: saddle, bridle and armor.
 - `check.py SKIN.npz`: planted hooves must not slide or sink, loops must close, joints must not jump.
+- `fall_film.cpp`: dying horses, the old clips beside the physics of `Core/StrandHorseFall.h`. See `unreal/Strand/HORSES.md`.
 - `show.py`: pictures of any move. `film.py`: a short film of the gaits.
 - `builds.py`: three builds from the one horse: courser, lean and draft. `plate.py`: the plate armor.
 - `ride.py`: shows a rider in the saddle. `seat.cpp`: writes the rider's pose for it from the game's own code.
