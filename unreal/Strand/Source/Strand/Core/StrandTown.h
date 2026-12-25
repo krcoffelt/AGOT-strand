@@ -48,6 +48,9 @@ private:
 	static constexpr int Cell = 2, NX = int(2 * ReachX) / Cell, NZ = int(FarZ - NearZ) / Cell;
 	const FMap* Get(float ToX, float ToZ, unsigned Open);
 	const std::vector<unsigned char>& Ground(unsigned Open);
-	std::vector<FMap> Maps; std::vector<unsigned char> Free[1 << Portals]; unsigned Clock = 0; int Budget = 2;
+	const std::vector<unsigned char>& Moves(unsigned Open);      // for every cell, a bit for each of the eight steps that can be taken from it
+	std::vector<FMap> Maps; std::vector<unsigned char> Free[1 << Portals], Legal[1 << Portals]; unsigned Clock = 0; int Budget = 2;
+	std::vector<signed char> Which;                  // which of the 64 maps answers a key, or -1
+	std::vector<int> Wave[3];                       // cells to visit, by distance; kept so that no map has to ask for memory
 };
 }
