@@ -51,7 +51,7 @@ bool FDuel::Spend(float Cost)
 	F.Stamina = std::max(0.f, F.Stamina - Cost); StaminaWas = F.Stamina; Rest = Tuning.Rest;
 	return bEnough;
 }
-void FDuel::Finish(float Seconds) { Phase = EDuelPhase::Recover; T = 0.f; Over = Seconds; Pause = 0.f; Eyes.clear(); }
+void FDuel::Finish(float Seconds) { Phase = EDuelPhase::Recover; T = 0.f; Over = Seconds * (bLastHeavy ? HeavyRecovery : 1.f); Pause = 0.f; Eyes.clear(); }
 
 void FDuel::Start(EStroke What)
 {
