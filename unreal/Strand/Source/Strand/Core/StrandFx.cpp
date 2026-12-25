@@ -296,14 +296,14 @@ void FFx::Event(const FBattle& B, const FBattleEvent& E, const FVec& Eye)
 // ---------------------------------------------------------------- feet, bodies and wings
 void FFx::Feet(const FBattle& B, const FVec& Eye, const FVec& Look)
 {
-	const size_t N = size_t(B.Count) + 1; if (WasPhase.size() != N) { WasPhase = B.Phase; WasDead.assign(N, 0); for (size_t I = 0; I < N; ++I) WasDead[I] = B.Dead[I] > 0.f; return; }
+	const size_t N = size_t(B.Count) + 1; if (WasPhase.size() != N) { WasPhase = B.Phase; WasDead = B.Dead; return; }
 	int Left = 26;      // the most footfalls drawn in one step
 	const auto Fire = [&](int I) { for (const FBed& Q : Burning) if (Now - Q.Birth < 1.5f && std::hypot(Q.At.X - B.X[I], Q.At.Z - B.Z[I]) < 5.f) return int(Q.Tint); return -1; };
 	for (int I = 0; I < B.Count; ++I)
 	{
-		const float A = B.X[I] - Eye.X, C = B.Z[I] - Eye.Z, D = A * A + C * C; const float Was = WasPhase[I]; WasPhase[I] = B.Phase[I]; const bool bFell = B.Dead[I] > 0.f && !WasDead[I]; WasDead[I] = B.Dead[I] > 0.f;
-		if (B.Out[I] || D > 260.f * 260.f) continue;
-		const FVec Spot{B.X[I], B.Y[I], B.Z[I]}, Face = Heading(B.Yaw[I], 0);
+		const float A = B.X[I] - Eye.X, C = B.Z[I] - Eye.Z, D = A * A + C * C; if (D > 260.f * 260.f || B.Out[I]) continue;      // most men are far off: of them only the place is read
+		const float Was = WasPhase[I]; const bool bFell = B.Dead[I] > 0.f && !(WasDead[I] > 0.f);
+		const FVec Spot{B.X[I], B.Y[I], B.Z[I]};
 		if (bFell)
 		{
 			const int Burnt = Burning.empty() ? -1 : Fire(I);
@@ -313,8 +313,9 @@ void FFx::Feet(const FBattle& B, const FVec& Eye, const FVec& Look)
 		if (D > 34.f * 34.f || Left <= 0 || B.Dead[I] > 0.f || B.Amp[I] < 0.3f || A * Look.X + C * Look.Z < -4.f) continue;
 		if ((Was < 3.14159f) == (B.Phase[I] < 3.14159f)) continue;      // no foot has come down
 		if (Rand.Next() > 1.25f - std::sqrt(D) / 34.f) continue;
-		const float Foot = B.Phase[I] < 3.14159f ? 0.12f : -0.12f; --Left; Splash(B, Spot + FVec{Face.Z * Foot, 0, -Face.X * Foot}, Face * -1.f, 0.35f + 0.55f * B.Amp[I]);
+		const FVec Face = Heading(B.Yaw[I], 0); const float Foot = B.Phase[I] < 3.14159f ? 0.12f : -0.12f; --Left; Splash(B, Spot + FVec{Face.Z * Foot, 0, -Face.X * Foot}, Face * -1.f, 0.35f + 0.55f * B.Amp[I]);
 	}
+	WasPhase = B.Phase; WasDead = B.Dead;
 }
 // how far the day has worn on, 0 to 1 over eight minutes: smoke and dust gather over the field
 static float Late(const FBattle& B) { return std::clamp(B.Time / 480.f, 0.f, 1.f); }

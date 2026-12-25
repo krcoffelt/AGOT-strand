@@ -90,7 +90,7 @@ private:
 	struct FColumn { FVec At; float Birth, Life, Power, Owed, NextFlame; };      // something that burns on the field for minutes
 	void Kindle(const FBattle& B, const FVec& At, float Life, float Power);
 	std::vector<FColumn> Fires; float NextFire = 0, OwedDust = 0, OwedVeil = 0; std::vector<std::array<float, 2>> OwedCamp;
-	std::vector<FBed> Burning; std::vector<float> WasPhase; std::vector<uint8_t> WasDead;
+	std::vector<FBed> Burning; std::vector<float> WasPhase, WasDead;
 	float OwedHaze = 0, OwedMist = 0; bool bFirstMist = true; float OwedPall = 0; std::vector<std::array<float, 3>> OwedTown; std::array<float, 2> OwedWind{}, Heat{}, WasFlap{}, NextBed{};
 };
 }
