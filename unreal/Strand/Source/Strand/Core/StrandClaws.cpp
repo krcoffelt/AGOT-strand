@@ -15,7 +15,7 @@ constexpr float CoilFor = 0.28f, StrikeFor = 0.17f, RecoverFor = 0.45f;      // 
 
 void FClaws::Bind(FDragon* InDragon, const FBeastRig* Rig, float InLength)
 {
-	Dragon = InDragon; Length = InLength; Body.Reset(Rig, InLength); Stance = EStance::Air; Notes.clear(); Fold = GroundAmount = BiteWait = GroundSpeed = Clock = Hold = RollSpin = Whirl = LeapUp = Crouch = Bump = Stay = Stagger = 0.f; BiteClock = -1.f; Prey = Holder = nullptr; Knock = {}; bSnapped = bGoing = bByPlayer = false; Idea = 6.f + 5.f * Rand.Next();
+	Dragon = InDragon; Length = InLength; Body.Reset(Rig, InLength, uint32_t(InDragon->Side) + 1u); Blast = -1.f; Draw = 0.f; Stance = EStance::Air; Notes.clear(); Fold = GroundAmount = BiteWait = GroundSpeed = Clock = Hold = RollSpin = Whirl = LeapUp = Crouch = Bump = Stay = Stagger = 0.f; BiteClock = -1.f; Prey = Holder = nullptr; Knock = {}; bSnapped = bGoing = bByPlayer = false; Idea = 6.f + 5.f * Rand.Next();
 }
 
 // ---------------------------------------------------------------- choosing where to come down
@@ -194,11 +194,12 @@ FClawInput FClaws::Think(float Dt, const FBeastWorld& World, const std::vector<F
 // ---------------------------------------------------------------- the body
 void FClaws::Show(float Dt, const FBeastWorld& World)
 {
-	FDragon& D = *Dragon; const float Slow = std::sqrt(Length / 20.f); FBeastWish W; W.Pos = D.Pos; W.Vel = D.Vel; W.Yaw = D.Yaw; W.Pitch = D.Pitch; W.Roll = D.Roll; W.YawRate = D.YawRate; W.FlapAmount = D.FlapAmount; W.Flap = D.Flap; W.GroundAt = World.Ground; W.Ridden = bRidden ? 1.f : 0.f; W.Ground = GroundAmount; W.Fold = Fold; W.Fire = D.bBreathing ? 1.f : D.Glow * 0.5f; W.Limp = D.Down > 0.f ? 0.7f : 0.f;
+	FDragon& D = *Dragon; const float Slow = std::sqrt(Length / 20.f); FBeastWish W; W.Pos = D.Pos; W.Vel = D.Vel; W.Yaw = D.Yaw; W.Pitch = D.Pitch; W.Roll = D.Roll; W.YawRate = D.YawRate; W.FlapAmount = D.FlapAmount; W.GroundAt = World.Ground; W.Ridden = bRidden ? 1.f : 0.f; W.Ground = GroundAmount; W.Fold = Fold; W.Fire = D.bBreathing ? 1.f : D.Glow * 0.5f; W.Limp = D.Down > 0.f ? 0.7f : 0.f; W.Blast = Blast < 0.f ? -1.f : D.bBreathing || Blast > 0.f ? Blast : 0.f; W.Draw = Draw; W.Heed = D.bBreathing ? 1.f : bRidden ? 0.8f : Seen.bPlayer ? 0.5f : 0.f;
 	const FVec Nose = Heading(D.Yaw, D.Pitch); W.Look = Nose; const bool bHands = Stance == EStance::Holding || Stance == EStance::Held;
 	if (Seen.bPlayer && !bHands) W.Look = (Nose * (Stance == EStance::Ground ? 0.15f : 0.8f) + Heading(Seen.WantYaw, Seen.WantPitch)).Unit(); else if (Stance == EStance::Ground && Seen.bOwn) W.Look = (Nose * 0.3f + Heading(Seen.WantYaw, -0.1f)).Unit(); if (D.bBreathing) W.Look = D.Aim;
-	if (Stance == EStance::Landing) { const float High = D.Pos.Y - (World.Ground(D.Pos.X, D.Pos.Z) + Body.Rig->Stand * Body.Size); W.Reach = Sat(1.3f - High / (Length * 1.1f)); W.Beat = Sat(1.5f - High / (Length * 1.6f)); W.Look = (Spot + FVec{0, 1.f, 0} - D.Pos + Nose * (Length * 0.8f)).Unit(); }
+	if (Stance == EStance::Landing) { const float High = D.Pos.Y - (World.Ground(D.Pos.X, D.Pos.Z) + Body.Rig->Stand * Body.Size); W.Heed = 0.8f; W.Reach = Sat(1.3f - High / (Length * 1.1f)); W.Beat = Sat(1.5f - High / (Length * 1.6f)); W.Look = (Spot + FVec{0, 1.f, 0} - D.Pos + Nose * (Length * 0.8f)).Unit(); }
 	if (Stance == EStance::Leap) { W.Crouch = Crouch; W.Beat = LeapUp > 0.f ? 1.f : 0.3f; } else Crouch = 0.f;
+	if (BiteClock >= 0.f || bHands || Stance == EStance::Leap) W.Heed = 1.f;
 	if (BiteClock >= 0.f && Stance == EStance::Air)
 	{
 		const float T = BiteClock / Slow; W.Coil = bSnapped ? 0.f : T < 0.16f ? -T / 0.16f : std::min(1.f, -1.f + (T - 0.16f) / 0.10f); W.Jaw = bSnapped ? 0.f : 1.f; W.Beat = 0.6f; if (Prey) { float Far; const FVec P = Prey->Nearest(Body.Mouth(), Far, nullptr); W.Look = (P - D.Pos).Unit(); if (Far < Length * 0.45f) { W.bGrip = true; W.Grip = P; W.GripPull = 0.8f; } }
@@ -209,7 +210,7 @@ void FClaws::Show(float Dt, const FBeastWorld& World)
 	}
 	if (Stance == EStance::Holding && Prey) { W.bGrip = true; W.Grip = Prey->Body.Joint(GripJoint); W.GripPull = 1.f; W.Look = (W.Grip - D.Pos).Unit(); W.Jaw = 0.32f; W.Thrash = 0.8f; W.Beat = 1.f; W.Reach = 0.5f; }
 	if (Stance == EStance::Held && Holder) { W.Look = (Holder->Dragon->Pos - D.Pos).Unit(); W.Jaw = 0.7f; W.Thrash = 0.6f; W.Beat = 1.f; W.Reach = 0.45f; }
-	Body.Step(Dt, W); D.Jaws = Body.Mouth() - D.Pos; D.bPosed = true;
+	Body.Step(Dt, W); D.Jaws = Body.Mouth() - D.Pos; D.bPosed = true; D.Flap = Body.Flap();      // the wing sound and the gusts follow the wings as they really move
 	for (const FFootfall& F : Body.Footfalls) { const int Kills = World.Strike ? World.Strike(F.At.X, F.At.Z, D.Yaw, Length * ClawTuning.TreadRadius, 3.2f, ClawTuning.TreadDamage, 3.f, bByPlayer, D.Side) : 0; Note(EClawEvent::Step, F.At, F.Weight, Kills); }
 }
 }

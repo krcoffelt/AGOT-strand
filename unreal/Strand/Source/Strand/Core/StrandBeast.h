@@ -1,8 +1,10 @@
 // A dragon's body, worked out bone by bone every frame in plain C++17. No engine types.
 // The clips say roughly how it holds itself; on top of them the tail is a hanging chain that drags, whips and lies on the ground,
 // the neck and the wings follow through with weight, and the feet hang in the air, reach for the ground, and stay where they are put.
+// StrandBeastLife.h adds what no two moments have alike: uneven wingbeats and soaring, looking about, restless legs, shifting weight, breath.
 // What it decides to do (land, walk, bite, seize another dragon) is in StrandClaws.h. Tests/beast_test.cpp runs both on their own.
 #pragma once
+#include "StrandBeastLife.h"
 #include "StrandHeroes.h"
 #include <functional>
 #include <string>
@@ -37,13 +39,15 @@ private:
 // what the body is asked to show this frame. Metres and seconds in the battle's axes
 struct FBeastWish
 {
-	FVec Pos, Vel; float Yaw = 0, Pitch = 0, Roll = 0, YawRate = 0, Flap = 0, FlapAmount = 0.5f;      // Flap: how far through a wingbeat, 0 to 2 pi, counted as FDragon::Flap is
+	FVec Pos, Vel; float Yaw = 0, Pitch = 0, Roll = 0, YawRate = 0, FlapAmount = 0.5f;      // FlapAmount: how hard it works, as FDragon counts it. The body times each beat itself: see FBeastBody::Flap
 	float Ground = 0;                                    // 0 flying, 1 standing on its feet
 	float Reach = 0;                                     // legs stretched toward the ground before it is touched
 	float Fold = 0;                                      // wings folded away
 	float Fire = 0, Beat = 0, Coil = 0, Jaw = 0;         // Beat: hard wing strokes; Coil: -1 neck drawn back, 1 thrown forward; Jaw: 0 shut, 1 wide
 	float Thrash = 0, Limp = 0, Crouch = 0;              // Thrash: shaking what is in the jaws; Limp: hurt and hanging; Crouch: before a leap
 	FVec Look{0, 0, 1}; bool bGrip = false; FVec Grip; float GripPull = 0;      // Look: a direction. Grip: a point the mouth should be at, and how firmly
+	float Blast = -1, Draw = 0;                          // the fire's own rhythm, if it is known: how hard it blows now, 0 to about 1, and how far the next breath has gathered. Blast below 0: only Fire is known
+	float Heed = 0;                                      // 1 while something holds all its attention, so that it does not look about
 	float Ridden = 0;                                    // 1 while the player looks out from its back: the wings then keep clear of the eye
 	std::function<float(float, float)> GroundAt;
 };
@@ -52,7 +56,7 @@ struct FFootfall { FVec At; float Weight = 0; int Leg = 0; };
 class FBeastBody
 {
 public:
-	void Reset(const FBeastRig* InRig, float Length);
+	void Reset(const FBeastRig* InRig, float Length, uint32_t Seed = 1);      // Seed: its own temper and rhythm
 	void Step(float Dt, const FBeastWish& Wish);
 	void Jolt(const FVec& Push) { Shove = Shove + Push; }      // a blow or a landing: everything loose swings with it. Metres a second
 	const std::vector<float>& Rows() const { return Out; }     // twelve floats a joint, ready for the bone texture
@@ -60,15 +64,17 @@ public:
 	FVec ToWorld(const FVec& P) const { return Spot + Frame.Out(P * Size); } FVec ToModel(const FVec& P) const { return Frame.In(P - Spot) * (1.f / Size); }
 	const FBeastRig* Rig = nullptr; float Size = 1; FAxes Frame; FVec Spot;      // where to draw it: Spot is under its feet
 	std::vector<FFootfall> Footfalls;      // feet that came down in the last step
+	float Flap() const { const float R = Life.Row + 0.55f; return 6.2831853f * (R - std::floor(R)); }      // the wingbeat as FDragon::Flap counts it: over the top of its count when the wings come down
+	FBeastLife Life;
 	bool Planted(int Leg) const { return Feet[size_t(Leg)].Swing < 0.f; } FVec Sole(int Leg) const { return Feet[size_t(Leg)].At; }
 	FVec Up(int Joint, const FVec& V) const;      // turns a direction from a joint's rest pose into the battle's axes
 private:
 	struct FSpring { float X = 0, V = 0; void To(float Goal, float Stiff, float Damp, float Dt) { V += ((Goal - X) * Stiff - V * Damp) * Dt; X += V * Dt; } };
-	struct FFoot { FVec At, From; float Swing = -1, Length = 0.4f, Rest = 0; };
+	struct FFoot { FVec At, From; float Swing = -1, Length = 0.4f, Rest = 0; FBeastLife::FStep Way; };
 	void Blend(float Dt, const FBeastWish& W); void Forward(int From = 0); void Bend(int Joint, const FVec& Axis, float Angle); void Aim(int Joint, const FVec& Was, const FVec& Now, float Most = 9.f);
-	void Limbs(float Dt, const FBeastWish& W); void Walk(float Dt, const FBeastWish& W); void Trail(float Dt, const FBeastWish& W); void Seize(const FBeastWish& W, float Dt);
+	void Limbs(float Dt, const FBeastWish& W); float Trunk(float Dt, const FBeastWish& W); void Walk(float Dt, const FBeastWish& W); void Trail(float Dt, const FBeastWish& W); void Seize(const FBeastWish& W, float Dt);
 	std::vector<FQuatf4> Local, Turn; std::vector<FVec> Place, Offset; std::vector<float> Out; FVec MouthAt, SaddleAt, Shove, WasPos, WasVel, Pull;
-	std::vector<FFoot> Feet; std::vector<FVec> Bead, WasBead, TailRest, Home; std::vector<FQuatf4> HomeTurn; FVec GripAt; std::vector<float> Links; FSpring NeckYaw, NeckPitch, HeadYaw, HeadPitch, JawAt, Squat, Sway, Twist, Hang; std::vector<FSpring> LegSwing, LegSpread; FSpring Tip[2], Wrist[2], Lift[2];
-	float Load = 0, LegLong = 4, Clock = 0, Gait = 0, Stride = 0, HandWas[2] = {0, 0}, FlyRow = 0, FlyMix = 0, DiveMix = 0, FireMix = 0, Grab = 0, LastH = 0; bool bFresh = true;
+	std::vector<FFoot> Feet; std::vector<FVec> Bead, WasBead, TailRest, Home, HomeBow; std::vector<FQuatf4> HomeTurn; FVec GripAt; std::vector<float> Links; FSpring NeckYaw, NeckPitch, HeadYaw, HeadPitch, JawAt, Squat, Sway, Twist, Hang, Drag; std::vector<FSpring> LegSwing, LegSpread; FSpring Tip[2], Wrist[2], Lift[2];
+	float Load = 0, LegLong = 4, Clock = 0, Gait = 0, Stride = 0, HandWas[2] = {0, 0}, FlyMix = 0, WasRoll = 0, DiveMix = 0, FireMix = 0, Grab = 0, LastH = 0; bool bFresh = true;
 };
 }

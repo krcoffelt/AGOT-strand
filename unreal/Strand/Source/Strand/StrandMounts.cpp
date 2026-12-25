@@ -3,6 +3,10 @@
 #include "StrandMounts.h"
 #include "StrandBattle.h"
 #include "Core/StrandCloud.h"
+#if __has_include("Core/StrandFlame.h")
+#include "Core/StrandFlame.h"
+#define STRAND_BREATHS 1      // the dragonfire comes in breaths, and the body can follow them
+#endif
 #include "Core/StrandGround.h"
 #include "Core/StrandScorpion.h"
 #include "Engine/Texture2D.h"
@@ -72,7 +76,11 @@ void AStrandBattle::ShowBeasts(float Dt, bool bRider)
 {
 	for (int32 S = 0; S < 2; ++S)
 	{
-		FClaws& C = Claws[S]; const bool bMine = bRider && Hero().Side == S, bTheirs = bRider && !bMine; C.bRidden = bMine && bFirstPerson && !InspectingMount(); C.Show(Dt, BeastField); Live[S].Set(C.Body.Rows());
+		FClaws& C = Claws[S]; const bool bMine = bRider && Hero().Side == S, bTheirs = bRider && !bMine; C.bRidden = bMine && bFirstPerson && !InspectingMount();
+#ifdef STRAND_BREATHS
+		{ const FFlame& Flame = Effects.Cardmaker().Jets[S].Flame; C.Blast = Flame.Force; C.Draw = Flame.Throat; }
+#endif
+		C.Show(Dt, BeastField); Live[S].Set(C.Body.Rows());
 		const ESound Roar = S ? ESound::RoarRust : ESound::RoarPale;
 		for (const FClawNote& N : C.Notes)
 		{
