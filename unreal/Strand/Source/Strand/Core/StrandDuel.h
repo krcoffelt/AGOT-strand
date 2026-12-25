@@ -82,6 +82,7 @@ public:
 	int Clip() const;                       // which of the soldiers' ten attacks this is, for S.Attack
 	int Counters = 0, Feints = 0, Opened = 0, Breaks = 0;
 	FDuelTuning Tuning;
+	float HeavyRecovery = 1.f;              // set from outside, as by an injured arm: the recovery after a heavy blow takes this many times as long. Never reset here
 
 	static EStroke Reads(int Move);         // what kind of attack a soldier's Move is. None for a shove
 private:

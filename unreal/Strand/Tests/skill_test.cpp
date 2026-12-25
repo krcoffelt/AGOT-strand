@@ -53,6 +53,11 @@ static void Attacks()
 	{      // one press, one blow: holding the button gives a heavy one and then nothing
 		FRing R; R.Man(0, true, 0, 5.f); R.Ready(); R.In.bAttack = true; int Began = 0; for (int I = 0; I < Rate * 4; ++I) { R.Frame(); Began += R.Duel->bBegan; } CHECK(Began == 1);
 	}
+	for (bool bHold : {false, true})
+	{      // a hurt arm is slower back from a heavy blow, and from nothing else
+		float Took[2]; for (int W = 0; W < 2; ++W) { FRing R; R.Man(0, true, 0, 1.6f); R.Ready(); R.Duel->HeavyRecovery = W ? 1.5f : 1.f; R.Blow(EStroke::Overhead, bHold); Took[W] = R.Time; CHECK(R.Duel->HeavyRecovery == (W ? 1.5f : 1.f)); }
+		CHECK(bHold ? Took[1] > Took[0] + .04f : Took[1] == Took[0]);
+	}
 	{      // a held slash goes on through three men, a tapped one stops in the first
 		for (bool bHold : {false, true}) { FRing R; for (int I = 0; I < 3; ++I) R.Man(I, true, (I - 1) * .85f, 1.45f); R.Ready(); R.Blow(EStroke::Slash, bHold); CHECK(R.F.LastHits.Struck == (bHold ? 3 : 1)); }
 	}
