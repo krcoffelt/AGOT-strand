@@ -28,6 +28,12 @@ You can land from 90 m or lower, where there is room, on ground that is not too 
 
 The dragon's body is worked out every frame in `Core/StrandBeast.cpp`: clips give the wingbeat, and on top of them the tail is a hanging chain, the neck and wings follow with weight, and each foot stays where it was put. `Core/StrandClaws.cpp` decides landing, walking and biting, for the enemy's dragon too. All numbers to tune are in `FClawTuning` at the top of `Core/StrandClaws.h`. Both read the skeleton from `Content/StrandData/dragon_*.sbone`. After changing the dragons' models run `python3 tools/dragonkit/beast_rig.py` from the repository root; `rebuild_mounts.py` does it by itself. Without a fitting `.sbone` the log says so and the dragons only fly. `Tests/beast_test.cpp` checks it all without Unreal.
 
+### How dragonfire moves
+
+`Core/StrandFlame.cpp` works out the breath, and `Core/StrandFx.cpp` draws it with the same cards as before. Burning fuel leaves the jaws at 130 m/s on top of the dragon's own speed, falls, slows, and takes about a quarter of a second to cross 30 m and 0.8 seconds to cross 87 m. Hot gas torn off it swells, rises and cools into smoke. Fuel that strikes ground, water, a wall or a roof splashes and rolls along it. All numbers to tune are in `FFlameTuning` at the top of `Core/StrandFlame.h`, and `Tests/flame_test.cpp` checks it without Unreal.
+
+`FFx::Hot` lists what the fire heats at this moment, as patches with a middle, a radius and kW per square metre. `Jets[Side].Flame.Land` and `bLanding` say where the breath comes down and whether it does. The battle's rules still burn men at `FDragon::Hit`, at once and through houses.
+
 ### The castle's scorpions
 
 Six great mounted crossbows stand on the gate towers, the keep's front corners and its hall towers. The Greens hold the castle, so they shoot only at the Blacks' dragon. **Fly as Gaemon Waters** and come within 260 m of the towers to meet them.
