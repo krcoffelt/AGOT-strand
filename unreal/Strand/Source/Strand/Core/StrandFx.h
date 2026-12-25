@@ -54,6 +54,8 @@ public:
 	static constexpr int JetSlots = int(FJet::Size) * 2;
 	int Place(size_t Sheet, const FCard& C);             // the slot to draw a new card in: one whose card is over, or if there is none, the next in turn
 	float Thick = 1;                                     // how much haze and mist: 0 none, 1 as made, 2 twice as dense
+	FVec Air{2.3f, 0, -1.1f};                            // the wind, metres a second. It bends the breath and drives the fire through the town; smoke, dust and sparks keep a drift of their own
+	float Rain = 0;                                      // 0 to 1. The breath itself does not mind it, but what it leaves burning goes out sooner and the town catches more slowly
 	FTownFire Town;                                      // the houses across the river and which of them burn
 	float Now = 0;                                       // never goes back, even when a new battle starts
 	std::array<std::vector<FCard>, size_t(ESheet::Count)> New;      // born this step; whoever draws them clears these

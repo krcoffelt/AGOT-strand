@@ -12,6 +12,13 @@ int main()
 	for (int I = 0; I < 240 * 60; ++I) T.Step(1 / 60.f); Check(T.Alight == FTownFire::Later, "more after four minutes, and no more than meant", T.Alight);
 	size_t Cold = 0; while (T.Fire[Cold] > 0.f) ++Cold; T.Scorch(Hs[Cold].At, 5.f); Check(T.Fire[Cold] > 0.f, "a roof that a dragon breathes on catches", T.Fire[Cold]); T.Scorch(Hs[0].At, 900.f); Check(T.Alight == FTownFire::Most, "never more than the most", T.Alight);
 	T.Reset(); Check(T.Alight == 0, "a new battle starts again", T.Alight);
+	// weather: a gale carries the fire downwind, either way it blows, and rain slows it. Up to the usual breeze the roofs catch in the old order
+	{
+		const auto After = [&](const FVec& Air, float Rain, float Seconds) { FTownFire W; W.Build(Hs); W.Air = Air; W.Rain = Rain; W.Reach(Gate, 14); for (int I = 0; I < int(Seconds * 60); ++I) W.Step(1 / 60.f); return W; };
+		const auto Middle = [&](const FTownFire& W) { float X = 0; for (size_t I = 0; I < Hs.size(); ++I) if (W.Fire[I] > 0.f) X += Hs[I].At.X / float(W.Alight); return X; };
+		const FTownFire East = After({14, 0, 0}, 0, 200), West = After({-14, 0, 0}, 0, 200), Calm = After({}, 0, 200), Usual = After(FTownFire{}.Air, 0, 200), Dry = After({}, 0, 30), Soaked = After({}, 1, 30);
+		Check(Middle(East) - Middle(West) > 20.f, "a gale carries the town's fire downwind, metres", Middle(East) - Middle(West)); Check(Calm.Fire == Usual.Fire, "the usual breeze does not", Middle(Usual)); Check(Soaked.Alight < Dry.Alight && Soaked.Alight > 0, "in heavy rain fewer roofs catch in half a minute", Dry.Alight - Soaked.Alight);
+	}
 
 	// a dragon in the hardest turn, breathing at the ground: one stream from the jaws to where it lands
 	{
