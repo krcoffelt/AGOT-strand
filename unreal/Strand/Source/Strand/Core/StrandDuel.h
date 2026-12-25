@@ -54,10 +54,12 @@ struct FDuelTuning
 	float Broken = .85f;                    // how long he stands open when his guard is beaten down
 	float Exposed = 1.25f;                  // blows taken in a kick, a heavy recovery or with a broken guard
 	float Flinch = .9f;                     // having been struck out of one wind-up, he cannot be struck out of another for this long
-	float BackShare = 1.4f, StaggerShare = 1.2f;
+	float BackShare = 1.4f, StaggerShare = 1.2f, FrontShare = .72f;      // FrontShare: a tapped blow on the mail of a man who is ready for it
 	float See = .20f, SeeDull = .33f;       // how long the sharpest and the dullest enemy take to see an attack for what it is
 	float Habit = .34f, HabitWeight = .5f, HabitFade = .07f;      // what repeating one attack teaches the men in front of him
 	float CoverBlade = 2.2f, CoverSpear = .8f, CoverFor = 1.25f;      // how often a second, and for how long, a man between blows stands behind his guard
+	float Recovers = 1.5f, Wary = .6f;      // how much sooner a man recovers from a tapped blow, and how often he then has his guard up
+	float Answer = .85f;                    // having stopped a blow, he is this far through his guard already, and free to strike
 	float Veteran = .72f;                   // men above this skill, from 0 to 1, vary their timing and are hard to feint
 	float Drag = .62f, DragShare = .55f;    // a veteran holds back this much of the speed of his wind-up, in this share of his attacks
 };
@@ -104,10 +106,11 @@ private:
 
 	struct FEye { int Who; float Wait, Skill; EStroke What; };
 	struct FHeld { int Who; float Rate; };
+	struct FShaken { int Who; float Left; };
 	struct FGuess { int Who; EStroke What; };
 	FBattle& B; FFighter& F; FRandom Rand;
 	std::function<EBlow(float, float, float)> Inner;
-	std::vector<FEye> Eyes; std::vector<FHeld> Held; std::vector<FGuess> Guesses; std::vector<int> Judged;
+	std::vector<FEye> Eyes; std::vector<FHeld> Held; std::vector<FGuess> Guesses; std::vector<FShaken> Shaken; std::vector<int> Judged;
 	std::vector<int> Met;                   // whom this blow has already touched
 	FVec Was; float YawWas = 0.f, StaminaWas = 1.f;
 	float T = 0.f, Wind = 0.f, Rest = 0.f, Over = 0.f, SinceGuard = 9.f, Flow = 0.f, FlinchFor = 0.f, Pause = 0.f, Energy = 1.f, Buffer = 0.f, Age = 0.f;

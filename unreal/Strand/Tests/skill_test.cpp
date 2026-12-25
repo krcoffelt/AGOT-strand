@@ -87,6 +87,11 @@ static void Guards()
 		FRing R; const int K = R.Man(0, true, 0, 1.3f); Parry(R, K); R.Ready(); R.Blow(EStroke::Slash); CHECK(R.F.LastHits.Caught && R.B.Health[size_t(K)] == 1.f);
 		Parry(R, K); R.B.X[size_t(K)] = X0; R.B.Z[size_t(K)] = R.F.Pos.Z + 1.25f; R.Ready(); R.Blow(EStroke::Kick); CHECK(R.Duel->Opened == 1 && (R.B.Act[size_t(K)] == EAct::Stagger || R.B.Act[size_t(K)] == EAct::Down));
 	}
+	for (int Case = 0; Case < 4; ++Case)
+	{      // a man already striking goes through with it after a tapped cut. An early thrust, a heavy blow or a boot stops him
+		FRing R; const int K = R.Man(0, true, 0, 1.3f); R.B.Act[size_t(K)] = EAct::Swing; R.B.ActT[size_t(K)] = .2f; R.B.Target[size_t(K)] = R.B.Player; R.Ready();
+		R.Blow(Case == 0 ? EStroke::Slash : Case == 1 ? EStroke::Thrust : Case == 2 ? EStroke::Overhead : EStroke::Kick, Case == 2); CHECK((R.B.Act[size_t(K)] == EAct::Swing) == (Case == 0)); CHECK(R.B.Health[size_t(K)] < 1.f);
+	}
 	{      // a slash changed for a thrust goes past the men who answered the slash
 		int Fooled = 0, Caught = 0;
 		for (int N = 0; N < 60; ++N)

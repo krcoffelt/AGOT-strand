@@ -19,14 +19,14 @@ Under the present rules, holding the attack button does as well as playing well.
 |---|---|---|---|---|
 | Old | Mashes attack | 36.2 | 0.50 | 126 |
 | Old | Times his guard and his blows | 34.3 | 0.00 | 13 |
-| New | Mashes attack | 9.6 | 0.81 | 133 |
-| New | Only heavy blows | 11.8 | 0.12 | 112 |
-| New | Hides behind the shield | 4.2 | 0.00 | 68 |
-| New | Reads, parries, counters, mixes | 18.2 | 0.00 | 35 |
+| New | Mashes attack | 6.8 | 0.94 | 144 |
+| New | Only heavy blows | 10.0 | 0.50 | 121 |
+| New | Hides behind the shield | 3.8 | 0.06 | 59 |
+| New | Reads, parries, counters, mixes | 14.8 | 0.00 | 54 |
 
-Pate and Wat go the same way (8 runs of 18 s: 9.1 against 7.5 kills, and 8.1 against 4.5). **Alys does not yet:** she starts where most enemies are facing someone else, and there the masher still kills more (14.9 against 11.2), though he loses four times the health. These are scripts, not people. Expect to tune by hand.
+The others go the same way (8 runs of 18 s, skilled against masher): Alys 11.8 against 7.9 kills, Pate 8.9 against 5.4, Wat 6.9 against 3.4, each for a third or less of the health. Wat does as well with nothing but heavy blows (7.0), so his numbers want another look. These are scripts, not people. Expect to tune by hand.
 
-Fights are also about half as deadly as before. If that is too slow, raise `Damage` in `FDuelTuning` before anything else.
+Fights are less than half as deadly as before. If that is too slow, raise `Damage` and `FrontShare` in `FDuelTuning` before anything else.
 
 ## The lines
 
@@ -82,7 +82,8 @@ L1 still zooms in first person, so an overhead or a kick from there zooms for a 
 - **It goes round `FFighter::Update`.** While he swings, `Attack` holds a harmless value during `Update`, so `FFighter` never strikes by itself, then gets the real pose. `OnPlayerHit` is wrapped, and given back when `FDuel` goes. Archers, riders and anyone in the saddle, on a ladder or at an engine pass through unchanged.
 - **The weapon is swept.** Bodies, friends, walls and bridge piers are met in the order in which the edge reaches them. Turning with a cut brings it there sooner. Wounds still go through `FBattle::Arc`, one man at a time, so armour, morale, events and falls stay the game's own.
 - **Men react to what they saw**, 0.20 to 0.38 s late. A slash changed for a thrust gets past a man who is guarding against the slash. Repeating one attack teaches them. The best quarter sometimes hold a blow back to catch an early guard, and are hard to feint.
-- **It writes soldiers' state in four places**, all in `StrandDuel.cpp`: `Put`, `Land` (opening a guard), `Read` (breath, target and the step aside) and `Drags` (the pace of a veteran's wind-up). TEAM.md asks other threads to change none of `FBattle`'s arrays, so please look at these first.
+- **No stun-lock.** A tapped blow on a man who is ready does less, does not stop a blow he has already begun, and leaves him guarding soon after. Heavy blows, parries, counters and kicks are what open him.
+- **It writes soldiers' state in five places**, all in `StrandDuel.cpp`: `Put`, `Land` (opening a guard, letting a man finish his blow, recovering), `Cover` (his target), `Read` (breath, target and the step aside) and `Drags` (the pace of a veteran's wind-up). TEAM.md asks other threads to change none of `FBattle`'s arrays, so please look at these first.
 
 ## Still to do or to check
 

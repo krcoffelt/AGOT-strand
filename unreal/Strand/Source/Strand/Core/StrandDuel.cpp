@@ -263,7 +263,15 @@ void FDuel::Land(int K, const FVec& At)
 	Met.push_back(K);
 	if (F.Hero.Kind == EHeroKind::Spear && Stroke == EStroke::Thrust && L < Tuning.TooNear) Damage *= Tuning.TooNearShare;
 	if (Facing < -.3f) Damage *= Tuning.BackShare;
-	else if (B.Act[K] == EAct::Stagger) Damage *= Tuning.StaggerShare;
+	else
+	{
+		const bool bShaken = std::any_of(Shaken.begin(), Shaken.end(), [K](const FShaken& M) { return M.Who == K; });
+		if (B.Act[K] == EAct::Stagger && !bShaken) Damage *= Tuning.StaggerShare;
+		else if (!bHeavy && !bBonus && Facing > .3f && B.Act[K] != EAct::Down) Damage *= Tuning.FrontShare;
+	}
+	// A man who has begun his own blow goes through with it if all that touches him is a tapped cut. A heavy one, a kick or an early thrust stops him.
+	const float Swung = B.ActT[K], Rate = B.ActRate[K], VX = B.VX[K], VZ = B.VZ[K]; const uint8_t Swing = B.Move[K];
+	const bool bCommitted = B.Act[K] == EAct::Swing && Facing > .3f && !bHeavy && !bBonus && Stroke != EStroke::Kick && Swung > (Stroke == EStroke::Thrust ? .30f : .10f) && Swung < .5f;
 	if (Stroke == EStroke::Kick)
 	{
 		Push = 2.6f;
@@ -277,13 +285,24 @@ void FDuel::Land(int K, const FVec& At)
 	// FBattle::Arc does the wounding, so that armour, morale, sounds and the way he falls stay the game's own. From just in front of him,
 	// and no wider than he is, it can find nobody else.
 	const FHits H = B.Arc(B.X[K] - A * .42f, B.Z[K] - C * .42f, std::atan2(A, C), .62f, .3f, Damage, F.Hero.Side, Push);
+	if (bCommitted && B.Dead[K] == 0.f && B.Act[K] == EAct::Stagger) { B.Act[K] = EAct::Swing; B.ActT[K] = Swung; B.ActRate[K] = Rate; B.Move[K] = Swing; B.VX[K] = VX; B.VZ[K] = VZ; }
 	const bool bFirst = Met.size() == 1;
 	if (bFirst) F.LastHits = {};
 	F.LastHits.Struck += H.Struck; F.LastHits.Killed += H.Killed; F.LastHits.Caught |= H.Caught;
 	F.bLanded |= H.Struck > 0;
 	F.Shake = std::max(F.Shake, bHeavy ? .2f : .13f);
 	Pause = H.Caught ? .07f : bHeavy ? .055f : .04f;
-	if (H.Caught) { Finish(S.Caught); return; }
+	if (H.Caught)
+	{      // and the answer comes straight back, before another blow could
+		if (B.Act[K] == EAct::Parry) B.ActT[K] = std::max(B.ActT[K], Tuning.Answer);
+		Finish(S.Caught); return;
+	}
+	// A tapped blow to a man who faces it shakes him, but does not hold him there for the next: he is back sooner, and behind his guard.
+	// After a heavy blow, a parry or a counter he is not, and that is the time to press him.
+	if (!bHeavy && !bBonus && Stroke != EStroke::Kick && Facing > .3f && B.Dead[K] == 0.f && B.Act[K] == EAct::Stagger)
+	{
+		B.ActRate[K] *= Tuning.Recovers; Shaken.push_back({K, 1.2f});
+	}
 	Energy *= .58f;
 	if (Stroke != EStroke::Slash || Met.size() >= (bHeavy ? 3u : 1u)) bStopped = true;
 }
@@ -392,6 +411,14 @@ void FDuel::Read(float Dt)
 // Between blows some of them stand behind the shield for a moment. Whatever strikes it is lost, and answered; a boot opens it.
 void FDuel::Cover(float Dt)
 {
+	for (size_t I = 0; I < Shaken.size();)
+	{
+		FShaken& M = Shaken[I]; const int K = M.Who; M.Left -= Dt;
+		const bool bUp = B.Dead[K] == 0.f && !B.Out[K] && B.Act[K] == EAct::Ready;
+		if (M.Left > 0.f && B.Dead[K] == 0.f && B.Act[K] == EAct::Stagger) { ++I; continue; }
+		if (bUp && B.Arm[K] != Bow && Rand.Next() < Tuning.Wary + (1.f - Tuning.Wary) * .6f * std::fmod(B.Seed[K] * 37.7f, 1.f)) { B.Target[K] = B.Player; Put(K, EAct::Parry, .8f, 0); }
+		M = Shaken.back(); Shaken.pop_back();
+	}
 	int Up = 0;
 	B.Near(F.Pos.X, F.Pos.Z, 2.7f, [&](int K, float) { Up += B.Side[K] != F.Hero.Side && B.Act[K] == EAct::Parry; });
 	B.Near(F.Pos.X, F.Pos.Z, 2.7f, [&](int K, float D)
