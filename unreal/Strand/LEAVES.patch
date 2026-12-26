@@ -1,0 +1,13 @@
+diff --git a/unreal/Strand/Source/Strand/StrandPieces.cpp b/unreal/Strand/Source/Strand/StrandPieces.cpp
+index 652fc47..08dd12b 100644
+--- a/unreal/Strand/Source/Strand/StrandPieces.cpp
++++ b/unreal/Strand/Source/Strand/StrandPieces.cpp
+@@ -127,6 +127,8 @@ bool Save(const FString& Name, const FPieceMesh& R)
+ 	{
+ 		FMeshNaniteSettings* N = P->ContainerPtrToValuePtr<FMeshNaniteSettings>(Mesh);
+ 		N->bEnabled = true; N->FallbackPercentTriangles = T > 20000 ? 0.04f : 0.3f;
++		// loose leaves cannot be joined up as they shrink, only dropped, so what is left grows to cover for them and far trees keep their leaves
++		if (R.Slots.ContainsByPredicate([](const TPair<int32, int32>& S) { return FCString::Strcmp(SlotNames[S.Key], TEXT("Grass")) == 0; })) N->ShapePreservation = ENaniteShapePreservation::PreserveArea;
+ 	}
+ 	else UE_LOG(LogStrandPieces, Error, TEXT("No Nanite settings on static meshes in this engine"));
+ 	Mesh->Build(true); Mesh->PostEditChange();
