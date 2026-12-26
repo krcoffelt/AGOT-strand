@@ -1,0 +1,167 @@
+diff --git a/unreal/Strand/Source/Strand/Core/StrandFootwork.h b/unreal/Strand/Source/Strand/Core/StrandFootwork.h
+index 6b2be86..4202f6f 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandFootwork.h
++++ b/unreal/Strand/Source/Strand/Core/StrandFootwork.h
+@@ -9,7 +9,7 @@ struct FFootwork
+ {
+ 	struct FPlant
+ 	{
+-		FVec At{}, Residual{}, Forward{};
++		FVec At{}, Residual{}, Forward{}, Seen{};
+ 		float Clearance=0.f, Pivot=0.f, Duration=.16f, Twist=0.f;
+ 		bool Holding=false;
+ 	};
+@@ -74,8 +74,13 @@ struct FFootwork
+ 			const FVec Forward=Space.Dir(Toe-Heel);
+ 			const bool Lifting=Clearance>Plant.Clearance+.04f*Dt;
+ 			Plant.Clearance=Clearance;
++			// On the march a boot that is down but still swinging forward has not landed yet. Held
++			// there, it would run out of reach and have to shuffle on every step.
++			const FVec Moved=At-Plant.Seen;
++			Plant.Seen=At;
++			const bool Settled=Speed<.3f || std::hypot(Moved.X,Moved.Z)<(.35f+.3f*Speed)*Dt;
+ 			float Rise=0.f, Twist=0.f;
+-			if (!Lock || Dt>.12f) Plant=FPlant{};
++			if (!Lock || Dt>.12f) { Plant=FPlant{}; Plant.Seen=At; }
+ 			else if (Plant.Pivot>0.f)
+ 			{
+ 				// A planted foot that has run out of reach takes a short
+@@ -92,7 +97,7 @@ struct FFootwork
+ 			else
+ 			{
+ 				if (Contact<.05f || (Lifting && Clearance>.019f)) Plant.Holding=false;
+-				if (!Plant.Holding && !Lifting && Contact>.84f)
++				if (!Plant.Holding && !Lifting && Settled && Contact>.84f)
+ 				{
+ 					Plant.At=At+Plant.Residual;
+ 					Plant.Forward=F::Rotate(Forward,{0,Plant.Twist,0});
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.cpp b/unreal/Strand/Source/Strand/StrandBattle.cpp
+index 94529b2..fd9269b 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.cpp
++++ b/unreal/Strand/Source/Strand/StrandBattle.cpp
+@@ -81,6 +81,7 @@ enum { StarPlayer, StarDragon, StarRider = StarDragon + 2 };      // bodies kept
+ const float LodRange[3] = {12.f, 38.f, 146.f};      // metres
+ constexpr float CloseRange = 8.f, FadeBand = 3.f;      // metres; the full models, and the depth over which the middle distance fades in
+ TAutoConsoleVariable<float> FaceDistance(TEXT("Strand.FaceDistance"), 20.f, TEXT("How far away, in metres, soldiers still show their own face, armor and shield. 0 turns the middle distance off."));
++TAutoConsoleVariable<float> SoldierGait(TEXT("Strand.Gait"), 1.f, TEXT("How much of his own way of moving each soldier shows. 0 is the plain clips, 1 as made."));
+ constexpr float SunYaw = 139.f, SunAltitude = 15.5f;
+ constexpr int32 ShadowSize = 1536;
+ constexpr float ShadowSpan = 1152.f; // metres across the central floodplain
+@@ -1369,7 +1370,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		Mix=Weight*(.10f+.13f*(1.f+Part(12)));
+ 	};
+ 	// Fade runs from 0 to 1 as he comes closer.
+-	auto Half=[&](int32 I,FVector Spot,float Fade)
++	auto Half=[&](int32 I,FVector Spot,float Fade,float Share)
+ 	{
+ 		const int32 Id=CrowdOf[I];
+ 		auto& Crowd=Crowds[Id];
+@@ -1379,7 +1380,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		float Heading=B.Yaw[I];
+ 		Loosen(Sets[Id],I,Spot,Heading,A,C,Mix);
+ 		const float Hurt=B.Act[I]==EAct::Stagger ? .18f*FMath::Max(0.f,1.f-4.f*B.ActT[I]) : 0.f;
+-		const float Row=float(CloseCombat.MiddleSoldier(B,I,Crowd.Rig,A,C,Mix,Heading));
++		const float Row=float(CloseCombat.MiddleSoldier(B,I,Crowd.Rig,A,C,Mix,Heading,Dt,Clock,Share));
+ 		const float D[]={Row,Row,0.f,Heading,B.Stamp[I],Hurt,Fade};
+ 		const uint32 Style=StyleOf(I);
+ 		const bool Solid=Fade>=1.f;
+@@ -1417,6 +1418,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 	// Looking through a drawn bow brings faces nearer without moving the eye.
+ 	const float Zoom=FMath::Clamp(FMath::Tan(FMath::DegreesToRadians(35.f))/FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5f)),1.f,3.f);
+ 	const float Farthest=FaceDistance.GetValueOnGameThread()*Zoom;
++	CloseCombat.Lively=FMath::Clamp(SoldierGait.GetValueOnGameThread(),0.f,1.5f);
+ 	TArray<FFront,TInlineAllocator<512>> Middle;
+ 	for (int32 I = 0; I < B.Count; ++I)
+ 	{
+@@ -1462,7 +1464,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		const float Far=Middle[J].Distance;
+ 		const FVector Spot=ToUnreal(B.X[I],B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f),B.Z[I]);
+ 		const float Fade=J<FStrandCloseCombat::MiddleCapacity ? Far<CloseRange ? 1.f : FMath::Clamp((MiddleEdge-Far)/FadeBand,0.f,1.f) : 0.f;
+-		if (Fade>0.f) Half(I,Spot,Fade);
++		if (Fade>0.f) Half(I,Spot,Fade,FMath::SmoothStep(0.f,1.f,(MiddleEdge-Far)/(2.f*FadeBand)));
+ 		// The crowd's version stays underneath until he is fully there.
+ 		// Beyond the capacity the crowd is too dense for its most detailed mesh.
+ 		if (Fade<1.f) Draw(I,FMath::Max(Level(Far),int32(J>=FStrandCloseCombat::MiddleCapacity)),Spot,false);
+diff --git a/unreal/Strand/Source/Strand/StrandCloseCombat.h b/unreal/Strand/Source/Strand/StrandCloseCombat.h
+index 1390018..2ede236 100644
+--- a/unreal/Strand/Source/Strand/StrandCloseCombat.h
++++ b/unreal/Strand/Source/Strand/StrandCloseCombat.h
+@@ -10,6 +10,7 @@
+ #include "Core/StrandRecoil.h"
+ #include "Core/StrandTumble.h"
+ #include "Core/StrandCarriage.h"
++#include "Core/StrandGait.h"
+ #include "Core/StrandTrail.h"
+ 
+ // One row per fighter, shared by all material groups. An actor's simulation
+@@ -40,6 +41,10 @@ struct FStrandCloseCombat
+ 	int32 MiddleCount=0;
+ 	TArray<float> Matrices;
+ 	TMap<int32,FReaction> Reactions;
++	// How each man moves. Shared by both palettes, so that he does not change his step when he comes near.
++	struct FWalk { Strand::FCarriage Carriage; Strand::FGait Gait; float LastSeen=-1.f; };
++	TMap<int32,FWalk> Walks;
++	float Lively=1.f; // Strand.Gait
+ 	TMap<int32,float> Blows;
+ 	// Kept apart from the reactions: a body lies where it fell even after the camera has been elsewhere.
+ 	struct FFallen { Strand::FTumble Body; float LastSeen=-1.f, Landed=-99.f; };
+@@ -123,6 +128,7 @@ struct FStrandCloseCombat
+ 	void Reset()
+ 	{
+ 		Reactions.Reset();
++		Walks.Reset();
+ 		Blows.Reset();
+ 		Fallen.Reset();
+ 		Actors.Reset();
+@@ -224,14 +230,26 @@ struct FStrandCloseCombat
+ 		for (auto It=Fallen.CreateIterator(); It; ++It)
+ 			if (++Kept>MostFallen*3/4 && It.Value().LastSeen<Time) It.RemoveCurrent();
+ 	}
+-	// A row for a soldier of the middle distance: the crowd's own pose, so
+-	// that he does not move when the crowd's mesh takes over behind him.
+-	int32 MiddleSoldier(const Strand::FBattle& B,int32 I,const FStrandRig& Rig,float A,float C,float Mix,float Heading)
++	// A row for a soldier of the middle distance. Share fades his own way of
++	// moving out towards the crowd's plain pose, so that he does not move
++	// when the crowd's mesh takes over behind him.
++	int32 MiddleSoldier(const Strand::FBattle& B,int32 I,const FStrandRig& Rig,float A,float C,float Mix,float Heading,
++		float Dt,float Time,float Share)
+ 	{
+ 		check(MiddleCount<MiddleCapacity && Rig.Joints<=MiddleBones);
+ 		float* M=MiddleMatrices.GetData()+MiddleCount*MiddleStride;
+ 		const FStrandSample First(Rig,A), Second(Rig,C);
+ 		for (int32 K=0; K<12*Rig.Joints; ++K) M[K]=FMath::Lerp(First[K],Second[K],Mix);
++		if (Share>0.f && Lively>0.f && !B.Falling(I) && B.Act[I]!=Strand::EAct::Down && B.Act[I]!=Strand::EAct::Rise)
++		{
++			FWalk& Walk=Walks.FindOrAdd(I);
++			Walk.LastSeen=Time;
++			float Plain[MiddleStride];
++			FMemory::Memcpy(Plain,M,12*Rig.Joints*sizeof(float));
++			Walk.Carriage.Step(B,I,M,Dt);
++			Walk.Gait.Step(B,I,M,Time,Lively);
++			for (int32 K=0; K<12*Rig.Joints; ++K) M[K]=FMath::Lerp(Plain[K],M[K],Share);
++		}
+ 		MiddleTrail.Note(I,FVector4f(B.X[I],B.Y[I],B.Z[I],Heading),Strand::DrawnTall(I,B.Seed[I]));
+ 		return MiddleCount++;
+ 	}
+@@ -311,6 +329,12 @@ struct FStrandCloseCombat
+ 			R.LastSeen=Time;
+ 			const int I=Actor.Id;
+ 			R.Carriage.Step(B,I,Actor.Mat,Dt);
++			if (Lively>0.f)
++			{
++				FWalk& Walk=Walks.FindOrAdd(I);
++				Walk.LastSeen=Time;
++				Walk.Gait.Step(B,I,Actor.Mat,Time,Lively);
++			}
+ 			R.Recoil.Step(B,I,Actor.Mat,Dt);
+ 			R.Feet.Step(Actor,Dt,B.Act[I]!=Strand::EAct::Dodge,{B.VX[I],0,B.VZ[I]},B.Amp[I],B.Phase[I]);
+ 			R.Bearing.Step(B,Actor.Id,Actor.Mat,Time,Dt,.25f*Blows.FindRef(Actor.Id));
+@@ -351,6 +375,8 @@ struct FStrandCloseCombat
+ 		}
+ 		for (auto It=Reactions.CreateIterator(); It; ++It)
+ 			if (Time-It.Value().LastSeen>.25f) It.RemoveCurrent();
++		for (auto It=Walks.CreateIterator(); It; ++It)
++			if (Time-It.Value().LastSeen>.25f) It.RemoveCurrent();
+ 		check(Trail.Now.Num()==Count && MiddleTrail.Now.Num()==MiddleCount);
+ 		Trail.Write(Matrices.GetData(),Stride,Capacity+1,Stood);
+ 		MiddleTrail.Write(MiddleMatrices.GetData(),MiddleStride,MiddleCapacity,Stood);

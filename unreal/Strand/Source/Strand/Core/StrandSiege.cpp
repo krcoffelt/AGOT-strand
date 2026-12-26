@@ -164,7 +164,10 @@ bool FSiege::Block(FVec A,FVec End,float& Entry) const
     const FVec V=End-A;
     float K=2; Entry=2;
     if(Town::Blocks(A.X,A.Y,A.Z,V.X,V.Y,V.Z,B.Open(),K)) Entry=K;
-    for(const auto& Box:CoverBoxes) Slab(Box,A,V,Entry);
+    // Most lines pass nowhere near any cover. The margin leaves the close calls to Slab.
+    const float X0=std::min(A.X,End.X)-.01f,X1=std::max(A.X,End.X)+.01f,Z0=std::min(A.Z,End.Z)-.01f,Z1=std::max(A.Z,End.Z)+.01f;
+    for(const auto& Box:CoverBoxes)
+        if(X0<=Box.X+Box.W && X1>=Box.X-Box.W && Z0<=Box.Z+Box.D && Z1>=Box.Z-Box.D) Slab(Box,A,V,Entry);
     // Intersect the pitched stair surface in the same coordinates as Move.
     if(std::max(A.Z,End.Z)>641 && std::min(A.Z,End.Z)<658)
     {

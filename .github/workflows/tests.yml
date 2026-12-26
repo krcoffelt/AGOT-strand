@@ -1,0 +1,50 @@
+# Runs the tests that need no Unreal on every push and pull request, about 3 minutes. The whole battles have their own file, battles.yml.
+# The same on your own machine: python unreal/Strand/Tests/run_tests.py
+name: Tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch stops the run of the older one.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Game rules (C++)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # The whole repository is several gigabytes. The tests read only the rules and the skeletons and clips.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /unreal/Strand/Source/Strand/Core/
+            /unreal/Strand/Tests/
+            /unreal/Strand/Content/StrandData/*.sanim
+            /unreal/Strand/Content/StrandData/*.sbone
+      - run: python3 unreal/Strand/Tests/run_tests.py
+
+  browser:
+    name: Browser prototype (JavaScript)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /src/
+            /tools/**/*.test.mjs
+      - run: find tools -name '*.test.mjs' -print0 | xargs -0 node --test

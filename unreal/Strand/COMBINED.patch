@@ -1,0 +1,911 @@
+diff --git a/unreal/Strand/Content/Python/init_unreal.py b/unreal/Strand/Content/Python/init_unreal.py
+index 2e0a1eb..8519d4d 100644
+--- a/unreal/Strand/Content/Python/init_unreal.py
++++ b/unreal/Strand/Content/Python/init_unreal.py
+@@ -480,7 +480,8 @@ def _to_world(m, source, space=None):
+ 
+ def build_standards(force=False):
+     path = SURFACES + '/M_FieldStandard'
+-    version = sha256((FLAG_WAVE+FLAG_COLOUR).encode()).hexdigest()
++    import strand_weather
++    version = sha256((FLAG_WAVE+FLAG_COLOUR+'shared wind').encode()).hexdigest()
+     if ASSETS.does_asset_exist(path):
+         if not force and ASSETS.get_metadata_tag(unreal.load_asset(path),'StrandStandard') == version:
+             return
+@@ -497,7 +498,7 @@ def build_standards(force=False):
+     out(custom(m,'return Part.x > 1.5 ? .34 : .81;',{'Part':part},FLOAT1,y=370),P.MP_ROUGHNESS)
+     out(custom(m,'return Part.x > 1.5 ? .8 : 0;',{'Part':part},FLOAT1,y=480),P.MP_METALLIC)
+     wave = custom(m,FLAG_WAVE,{'UV':st,'Side':side,'Part':part,
+-                  'Time':node(m,unreal.MaterialExpressionTime,-900,400)},y=640)
++                  'Time':strand_weather.read(m,'Flutter',400)},y=640)
+     out(_to_world(m,wave),P.MP_WORLD_POSITION_OFFSET)
+     # Orient the fabric to the deformed triangles for highlights on both sides.
+     out(custom(m,'''float3 n = normalize(cross(ddy(Pos),ddx(Pos))+1e-8);
+@@ -583,10 +584,12 @@ def build(force=False):
+ try:
+     if unreal.is_editor() and 'StrandSceneryOnly' in unreal.SystemLibrary.get_command_line():
+         # Unattended environment rebuilds must leave mounts, characters and audio alone.
++        import strand_weather; strand_weather.build()
+         import strand_field; strand_field.build(globals())
+         import strand_clouds; strand_clouds.build(globals())
+         import strand_town; strand_town.build(globals())
+     elif unreal.is_editor():      # the running game loads this file too, and has nothing to make
++        import strand_weather; strand_weather.build()      # first: the grass, the ground and the flags read it
+         build()
+         import strand_field; strand_field.build(globals())
+         import strand_crossing; strand_crossing.build(globals())
+diff --git a/unreal/Strand/Content/Python/strand_field.py b/unreal/Strand/Content/Python/strand_field.py
+index a02d132..01e9c4b 100644
+--- a/unreal/Strand/Content/Python/strand_field.py
++++ b/unreal/Strand/Content/Python/strand_field.py
+@@ -5,6 +5,7 @@ from types import SimpleNamespace
+ 
+ import unreal as E
+ from strand_surfaces import RELIEF
++import strand_weather
+ 
+ P = E.MaterialProperty
+ S = E.MaterialSamplerType
+@@ -13,10 +14,12 @@ ASSETS = E.EditorAssetLibrary
+ NAMES = ['M_FieldSand', 'M_FieldSlate', 'M_FieldPine', 'M_FieldGorse', 'M_FieldMarram',
+          'M_FieldHighland', 'M_FieldTown', 'M_FieldRiver', 'M_FieldFern', 'M_FieldBramble', 'M_FieldHeather']
+ 
+-WIND = """
++# It leans with the wind of the whole battle, further in each gust as that passes over, and quivers about there.
++WIND = strand_weather.GUST + """
+ float phase = dot(Pos.xy, float2(0.0018, 0.0031)) - Now * 2.2;
+-float gust = sin(phase) + 0.35*sin(2.7*phase + Now*1.3);
+-return float3(1.6, -4.7, -0.5)*gust*Mask.y;
++float air = Wind.z*(1 + 1.6*Wind.w*Air.Gust(Pos.xy*.01, Wind.xy, Travel));
++float lean = min(18, 1.35*air), quiver = (3.2 + .55*air)*(sin(phase) + 0.35*sin(2.7*phase + Now*1.3));
++return (float3(Wind.xy*(lean + quiver), -.018*lean*lean - .5*sin(phase)))*Mask.y;
+ """
+ 
+ # Ground::Pasture already displaces the surface through the folds and
+@@ -149,7 +152,7 @@ def build(context, force=False):
+         return a.node(m, E.MaterialExpressionVertexNormalWS, -1150, 410)
+ 
+     def wind():
+-        output(WIND, {'Pos': pos(), 'Now': a.node(m, E.MaterialExpressionTime, -1150, 570),
++        output(WIND, {'Pos': pos(), 'Now': strand_weather.read(m, 'Flutter'), 'Wind': (strand_weather.read(m, 'Wind', 2050), ''), 'Travel': strand_weather.read(m, 'Travel', 2200),
+                       'Mask': a.uv(m, 4, 700)}, P.MP_WORLD_POSITION_OFFSET, 760)
+ 
+     def bump(name):
+@@ -164,7 +167,7 @@ def build(context, force=False):
+     # The same mask drives all three surface responses.
+     m = a.material(NAMES[0], tangent_space_normal=False)
+     wet = {'WorldPos': pos(), 'Tide': a.node(m, E.MaterialExpressionScalarParameter, -900, 750,
+-                                           parameter_name='Tide', default_value=-1.5)}
++                                           parameter_name='Tide', default_value=-1.5), 'Soak': strand_weather.read(m, 'Soak')}
+     feed = {**wet, 'Depth': a.node(m, E.MaterialExpressionPixelDepth, -950, 620)}
+     # Same centre line as Ground::CartTrack, with two narrow wet wheel ruts.
+     cart = """
+@@ -203,6 +206,8 @@ def build(context, force=False):
+         float churn = .7*F.Value(G*.57)+.3*F.Value(G*2.63);
+         float rain = max(groove*smoothstep(.26,.56,churn),smoothstep(.54,.69,churn));
+         rain *= (1-smoothstep(1.7,3.4,lane))*smoothstep(305,360,G.y);
++        // and after rain in many more
++        rain = max(rain,Soak*smoothstep(.70-.13*Soak,.80-.13*Soak,churn));
+         pool = max(pool,rain);
+         return float3(dry*(1-.57*max(sedge,wetland)),max(silt,runnel*.79),max(max(pool,seep),.8*print));
+         """,wet,x=-1120,y=-540)
+@@ -223,7 +228,7 @@ def build(context, force=False):
+         float clods = smoothstep(.09,.46,verge+.09*smoothstep(1.,4.,h));
+         float cover = lerp(.93,.22+.78*clods,closeup);
+         float forest = cover*(1-Habitat.y)*(1-max(max(road,track),path));
+-        float moisture = max(Habitat.z,1-smoothstep(.12,2.76,h-Tide));
++        float moisture = max(max(Habitat.z,.62*Soak),1-smoothstep(.12,2.76,h-Tide));
+         return float3(forest,closeup,1-moisture);""",
+         {**feed,'Habitat':habitat},x=-710,y=-560)
+     # Keep stones visible at the edge of the path and break up straight UV repeats.
+@@ -385,8 +390,9 @@ def build(context, force=False):
+         float churn = .48*F.Value(.58*G)+.32*F.Value(G*2.3)+.20*F.Value(G*7.7);
+         float damp = smoothstep(.48,.84,churn+.13*rut)*(1-smoothstep(1.5,2.52,dist));
+         damp=max(damp,.57*smoothstep(.54,.74,churn)*(1-smoothstep(.48,1.4,Walk.x))*Path.y);
+-        return float3(lane,paving,damp*(1-paving)*lane);
+-        """,{'WorldPos':surface_pos,'Path':lanes,'Ways':a.uv(m,6,720),'Walk':a.uv(m,7,810)},x=-790,y=-380)
++        damp=max(damp,Soak*(.45+.5*smoothstep(.45,.75,churn)));
++        return float3(lane,paving,damp*(1-.6*paving)*lane);
++        """,{'WorldPos':surface_pos,'Path':lanes,'Ways':a.uv(m,6,720),'Walk':a.uv(m,7,810),'Soak':strand_weather.read(m, 'Soak')},x=-790,y=-380)
+     detail = a.custom(m,a.NOISE + """
+         // The limestone is instanced geometry. Keep a bed of worn fine
+         // gravel underneath, also visible where a course has broken away.
+diff --git a/unreal/Strand/Content/Python/strand_town.py b/unreal/Strand/Content/Python/strand_town.py
+index 3b6d005..e4ff4e0 100644
+--- a/unreal/Strand/Content/Python/strand_town.py
++++ b/unreal/Strand/Content/Python/strand_town.py
+@@ -28,7 +28,7 @@ PLASTER = 'float3 Q = WorldPos * 0.01; float N = F.Fbm(Q.xy * 0.8 + Q.z * 0.6);
+ THATCH = 'float3 Q = WorldPos * 0.01; float N = F.Fbm(Q.xy * 0.7 + Q.z * 0.4); return Base * Tone * 2 * lerp(float3(0.62, 0.6, 0.52), float3(1.0, 0.92, 0.78), N) * lerp(0.75, 1.08, Seed);'
+ IRON = 'float3 Q = WorldPos * 0.01; float Rust = smoothstep(0.44, 0.66, F.Fbm(Q.xy * 9 + Q.z * 7) * 0.7 + F.Fbm(Q.xy * 41 + Q.z * 37) * 0.3); '
+ CLOTH = 'float2 W = UV * 260; float Near = 1 - smoothstep(400, 1500, Depth); float Weave = 1 - Near * 0.14 * (1 - sin(W.x) * sin(W.y)); float3 Q = WorldPos * 0.01; return Tone * 2 * Weave * lerp(0.6, 1.02, F.Fbm(Q.xy * 1.1 + Q.z * 1.4)) * 0.62;'
+-FLAG = 'float T = saturate(UV.x), Ph = Time * 4.4 + dot(WorldPos.xy, float2(0.0031, 0.0047)); return float3(0.86, 0.5, 0.1) * (sin(T * 6 + UV.y * 1.7 - Ph) * 11 + sin(T * 11 - UV.y * 2 - Ph * 1.8) * 4) * T;'
++FLAG = 'float T = saturate(UV.x), Ph = Flutter * 4.4 + dot(WorldPos.xy, float2(0.0031, 0.0047)); return float3(0.86, 0.5, 0.1) * (sin(T * 6 + UV.y * 1.7 - Ph) * 11 + sin(T * 11 - UV.y * 2 - Ph * 1.8) * 4) * T;'
+ GLOW = 'float Flick = 0.86 + 0.09 * sin(Time * 7.3 + Seed * 40) + 0.05 * sin(Time * 17.1 + Seed * 90); return Tone * Tone * float3(1.25, 0.72, 0.34) * Flick * Strength;'
+ 
+ 
+@@ -94,7 +94,7 @@ def _materials(E, a, P, S, ISM, pictures):
+     for name in ('Cloth', 'Flag'):
+         m = begin(f'M_Kit{name}'); feed = common(m); feed.pop('Seed'); t = a.uv(m, 0, 500)
+         a.out(a.custom(m, N + CLOTH, {**feed, 'UV': t, 'Depth': a.node(m, E.MaterialExpressionPixelDepth, -1200, 620)}), P.MP_BASE_COLOR); a.out(number(m, 0.92, 300), P.MP_ROUGHNESS); a.out(number(m, 0.2, 360), P.MP_SPECULAR)
+-        if name == 'Flag': a.out(a.custom(m, FLAG, {'UV': t, 'WorldPos': a.node(m, E.MaterialExpressionWorldPosition, -1200, 700, world_position_shader_offset=E.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS), 'Time': a.node(m, E.MaterialExpressionTime, -1200, 800)}, y=600), P.MP_WORLD_POSITION_OFFSET)
++        if name == 'Flag': a.out(a.custom(m, FLAG, {'UV': t, 'WorldPos': a.node(m, E.MaterialExpressionWorldPosition, -1200, 700, world_position_shader_offset=E.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS), 'Flutter': __import__('strand_weather').read(m, 'Flutter', 800)}, y=600), P.MP_WORLD_POSITION_OFFSET)
+         a.finish(m, *ISM)
+ 
+     m = begin('M_KitGrass', two_sided=True); a.out(a.custom(m, 'return Tone * 1.1 * lerp(0.75, 1.1, Seed);', {k: v for k, v in common(m).items() if k != 'WorldPos'}), P.MP_BASE_COLOR); a.out(number(m, 0.85, 300), P.MP_ROUGHNESS); a.finish(m, *ISM)
+diff --git a/unreal/Strand/Source/Strand/Core/StrandFootwork.h b/unreal/Strand/Source/Strand/Core/StrandFootwork.h
+index 6b2be86..4202f6f 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandFootwork.h
++++ b/unreal/Strand/Source/Strand/Core/StrandFootwork.h
+@@ -9,7 +9,7 @@ struct FFootwork
+ {
+ 	struct FPlant
+ 	{
+-		FVec At{}, Residual{}, Forward{};
++		FVec At{}, Residual{}, Forward{}, Seen{};
+ 		float Clearance=0.f, Pivot=0.f, Duration=.16f, Twist=0.f;
+ 		bool Holding=false;
+ 	};
+@@ -74,8 +74,13 @@ struct FFootwork
+ 			const FVec Forward=Space.Dir(Toe-Heel);
+ 			const bool Lifting=Clearance>Plant.Clearance+.04f*Dt;
+ 			Plant.Clearance=Clearance;
++			// On the march a boot that is down but still swinging forward has not landed yet. Held
++			// there, it would run out of reach and have to shuffle on every step.
++			const FVec Moved=At-Plant.Seen;
++			Plant.Seen=At;
++			const bool Settled=Speed<.3f || std::hypot(Moved.X,Moved.Z)<(.35f+.3f*Speed)*Dt;
+ 			float Rise=0.f, Twist=0.f;
+-			if (!Lock || Dt>.12f) Plant=FPlant{};
++			if (!Lock || Dt>.12f) { Plant=FPlant{}; Plant.Seen=At; }
+ 			else if (Plant.Pivot>0.f)
+ 			{
+ 				// A planted foot that has run out of reach takes a short
+@@ -92,7 +97,7 @@ struct FFootwork
+ 			else
+ 			{
+ 				if (Contact<.05f || (Lifting && Clearance>.019f)) Plant.Holding=false;
+-				if (!Plant.Holding && !Lifting && Contact>.84f)
++				if (!Plant.Holding && !Lifting && Settled && Contact>.84f)
+ 				{
+ 					Plant.At=At+Plant.Residual;
+ 					Plant.Forward=F::Rotate(Forward,{0,Plant.Twist,0});
+diff --git a/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp b/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp
+index ff7fced..2c59d27 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandHeroes.cpp
+@@ -325,7 +325,7 @@ void FFighter::Update(float Dt, const FHeroInput& In, FDragon& EnemyDragon)
+ 	}
+ 	if(Battle.Story && Battle.Story->Mounted) Speed*=2.05f;
+     if(!Battle.Story || Battle.Story->Feet[Battle.Player].Deck==EDeck::Ground) Speed *= SlopeSpeed(HeightAt(Pos.X + WX * 1.5f, Pos.Z + WZ * 1.5f) - Pos.Y);
+-	const float Drive = bDodging ? 27.f : 11.f;
++	const float Drive = bDodging ? 27.f : 11.f * (Speed * Speed < VX * VX + VZ * VZ ? Battle.Grip : 1.f);
+ 	VX = Toward(VX, WX * Speed, Drive, Dt); VZ = Toward(VZ, WZ * Speed, Drive, Dt);
+ 	const FVec Old = Pos;
+ 	// Contact impulses are per second, independent of display refresh rate.
+diff --git a/unreal/Strand/Source/Strand/Core/StrandHorse.cpp b/unreal/Strand/Source/Strand/Core/StrandHorse.cpp
+index 4763469..d8ac01f 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandHorse.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandHorse.cpp
+@@ -171,7 +171,7 @@ void FCavalry::Command(FSquadron& U, const FBattle& B, float Dt)
+ 
+ void FCavalry::Wound(int I, float Damage, float WX, float WZ)
+ {
+-	FRider& R = Riders[I]; if (!R.Fights()) return; (void)WX; (void)WZ;
++	FRider& R = Riders[I]; if (!R.Fights()) return; R.Horse.HitX = WX; R.Horse.HitZ = WZ;
+ 	if (Rand.Next() < .55f) { R.Horse.Health -= Damage * .5f; if (R.Horse.Health <= 0.f) { R.Horse.Start(R.Horse.Speed > 4.5f ? EHorseMove::Fall : EHorseMove::Death); R.Gone = .001f; R.Health = 0; Tell(ERideEvent::HorseDown, I); return; } }
+ 	else { R.Health -= Damage * .8f; if (R.Health <= 0.f) { R.Gone = .001f; Tell(ERideEvent::RiderDown, I); return; } }
+ 	if (R.Horse.Free() && Damage > .25f) R.Horse.Start(EHorseMove::Hit);
+diff --git a/unreal/Strand/Source/Strand/Core/StrandHorse.h b/unreal/Strand/Source/Strand/Core/StrandHorse.h
+index f5ecb8c..70c9752 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandHorse.h
++++ b/unreal/Strand/Source/Strand/Core/StrandHorse.h
+@@ -26,6 +26,7 @@ struct FHorse
+ 	EHorseMove Move = EHorseMove::Idle, Was = EHorseMove::Idle;
+ 	float At = 0, WasAt = 0, Mix = 1; // how far through the clip, 0 to 1, for this move and the one it is fading from; Mix is how much of this move shows
+ 	bool bBlocked = false;            // something solid stood in the way this step
++	float HitX = 0, HitZ = 0;         // the way the last blow went: a dying horse goes down away from it
+ 
+ 	void Place(float InX, float InZ, float InYaw);
+ 	void Step(const FHorseAsk& Ask, float Dt, unsigned Open);
+diff --git a/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp b/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp
+index 92024e2..a7939bf 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp
+@@ -47,7 +47,7 @@ EBlow FSaddle::Struck(FFighter& F, float Damage, float DirX, float DirZ)
+ 	const bool bAimed = DirX != 0.f || DirZ != 0.f; if (bAimed) F.HitFrom = std::atan2(-DirX, -DirZ);
+ 	if (!bAimed || Rand.Next() < .42f)
+ 	{
+-		Horse.Health -= Damage * .24f; bHurtHorse = true; F.Shake = std::max(F.Shake, .1f + Damage * .5f); if (Horse.Free() && Damage > .3f && Horse.Speed < 6.f) Horse.Start(EHorseMove::Hit); if (bAimed) return EBlow::Landed;
++		Horse.Health -= Damage * .24f; Horse.HitX = DirX; Horse.HitZ = DirZ; bHurtHorse = true; F.Shake = std::max(F.Shake, .1f + Damage * .5f); if (Horse.Free() && Damage > .3f && Horse.Speed < 6.f) Horse.Start(EHorseMove::Hit); if (bAimed) return EBlow::Landed;
+ 	}
+ 	EBlow Result = EBlow::Landed; const float Facing = -(DirX * std::sin(F.LookYaw) + DirZ * std::cos(F.LookYaw));
+ 	if (bAimed && F.Guard > .5f && Facing > .1f && F.Stamina > .05f && F.Hero.Kind != EHeroKind::Bow) { F.Stamina = std::max(0.f, F.Stamina - .08f); Damage *= F.Hero.Kind == EHeroKind::Blade ? .08f : .35f; bGuarded = true; Result = EBlow::Blocked; F.Shake = std::max(F.Shake, .12f); F.GuardRecoil = 1.f; }
+diff --git a/unreal/Strand/Source/Strand/Core/StrandSim.h b/unreal/Strand/Source/Strand/Core/StrandSim.h
+index e7022b0..2ce05f1 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandSim.h
++++ b/unreal/Strand/Source/Strand/Core/StrandSim.h
+@@ -143,6 +143,7 @@ public:
+ 	std::array<float, 2> Resolve{100.f, 100.f}, Drained{};
+ 	struct FArrows { std::array<float, MaxArrows> X{}, Y{}, Z{}, VX{}, VY{}, VZ{}, Damage{}; std::array<uint8_t, MaxArrows> On{}, Side{}, Mine{}; int Next = 0; } Arrows;
+ 	float EarX = 0, EarZ = 0, EarR = 90;
++	float Grip = 1;                                      // of a boot that has to stop: less on wet ground (StrandWeather.h)
+ 	std::vector<FBattleEvent> Events;                     // the renderer reads these after each step, then clears them
+ 	class FScorpions* Engines = nullptr;                  // the scorpions on the castle, if there are any; see StrandScorpion.h
+ 	std::function<EBlow(float Damage, float DirX, float DirZ)> OnPlayerHit;      // what the player did about a blow, and the way it came
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.cpp b/unreal/Strand/Source/Strand/StrandBattle.cpp
+index 94529b2..f78c19c 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.cpp
++++ b/unreal/Strand/Source/Strand/StrandBattle.cpp
+@@ -1,7 +1,9 @@
+ #include "StrandBattle.h"
+ #include "StrandPlan.h"
+ #include "StrandCavalry.h"
++#include "StrandDuelInput.h"
+ #include "StrandField.h"
++#include "StrandInjuryInput.h"
+ #include "StrandScorpions.h"
+ #include "StrandSettings.h"
+ #include "Core/StrandMelee.h"
+@@ -81,6 +83,7 @@ enum { StarPlayer, StarDragon, StarRider = StarDragon + 2 };      // bodies kept
+ const float LodRange[3] = {12.f, 38.f, 146.f};      // metres
+ constexpr float CloseRange = 8.f, FadeBand = 3.f;      // metres; the full models, and the depth over which the middle distance fades in
+ TAutoConsoleVariable<float> FaceDistance(TEXT("Strand.FaceDistance"), 20.f, TEXT("How far away, in metres, soldiers still show their own face, armor and shield. 0 turns the middle distance off."));
++TAutoConsoleVariable<float> SoldierGait(TEXT("Strand.Gait"), 1.f, TEXT("How much of his own way of moving each soldier shows. 0 is the plain clips, 1 as made."));
+ constexpr float SunYaw = 139.f, SunAltitude = 15.5f;
+ constexpr int32 ShadowSize = 1536;
+ constexpr float ShadowSpan = 1152.f; // metres across the central floodplain
+@@ -262,15 +265,16 @@ void AStrandBattle::BeginPlay()
+ 		GShaderCompilingManager->FinishAllCompilation();
+ #endif
+ }
+-void AStrandBattle::EndPlay(const EEndPlayReason::Type Reason) { Fighter.Reset(); Super::EndPlay(Reason); }
++void AStrandBattle::EndPlay(const EEndPlayReason::Type Reason) { Injury.Reset(); Duel.Reset(); Fighter.Reset(); Super::EndPlay(Reason); }
+ void AStrandBattle::Muster()
+ {
+-	Fighter.Reset(); Story.Reset(); Troupe.Release();      // the fighter holds a reference to the old battle, so it goes first
++	Injury.Reset(); Duel.Reset(); Fighter.Reset(); Story.Reset(); Troupe.Release();      // the fighter holds a reference to the old battle, so it goes first
+ 	int32 Seed=0;
+ 	if (bMelee) FParse::Value(FCommandLine::Get(),TEXT("StrandSeed="),Seed);
+ 	Sim = MakeUnique<FBattle>(Seed>0 ? uint32(Seed) : uint32(FMath::Rand())+1u); for (int32 S = 0; S < 2; ++S) Dragons[S] = MakeUnique<FDragon>(S);
+-	CrowdOf.Reset(); Effects.Reset(); bSnap = true; DragonFalls = 0; bWasDown = false; Shake = DragonHurt = 0; Sound.Reset();
++	CrowdOf.Reset(); Effects.Reset(); Ruins.Reset(); bSnap = true; DragonFalls = 0; bWasDown = false; Shake = DragonHurt = 0; Sound.Reset();
+ 	Caption = {}; CaptionLeft = 0; SpokenOrder = EOrder::None;
++	Weather.Muster(Seed>0 ? uint32(Seed) : uint32(FMath::Rand())+1u);
+ 	bOrbit = false;
+ 	BowRecovery = BowZoom = LastDraw = 0.f;
+ 	BlockLoad=StrikeLoad=0.f;
+@@ -301,6 +305,8 @@ void AStrandBattle::Begin(int32 InHero)
+         bAwaitControl=false; bFirstPerson=!bDemo && FParse::Param(FCommandLine::Get(),TEXT("StrandFirstPerson")); LastStage=TourTicks=SiegeShot=Film=0; EndAge=LastTime=0;
+     }
+     Yaw = Armies[Hero().Side].Dir > 0.f ? 0.f : UE_PI; Pitch = -0.1f; if (Hero().Kind != EHeroKind::Rider) Fighter = MakeUnique<FFighter>(*Sim, Hero()); else Sim->PlayerKills = 0;
++	if (Fighter) Duel = MakeUnique<FDuel>(*Sim, *Fighter, uint32(FMath::Rand()) + 1u);
++	if (Fighter) Injury = MakeUnique<FInjury>(*Sim, *Fighter);
+ 	if (bMelee && !Story)
+ 	{
+ 		EnterMelee(*Sim,Fighter.Get(),*Dragons[0],*Dragons[1],HeroIndex);
+@@ -366,13 +372,13 @@ void AStrandBattle::BuildField()
+ 	Clouds->SetGroundAlbedo(FColor(127,128,111));
+ 	if (auto* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
+ 	{
+-		auto* Weather = UMaterialInstanceDynamic::Create(M,this);
+-		Keep.Add(Weather);
+-		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),-.152f);
+-		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.018f);
+-		Weather->SetVectorParameterValue(TEXT("Noise_Strength"),FLinearColor(.84f,.225f,.078f,2.5f));
+-		Weather->SetVectorParameterValue(TEXT("Noise1_Coordinates"),FLinearColor(6.3f,5.9f,10.4f,7.f));
+-		Clouds->SetMaterial(Weather);
++		auto* Cover = UMaterialInstanceDynamic::Create(M,this);
++		Keep.Add(Cover);
++		Cover->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"),-.152f);
++		Cover->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"),.018f);
++		Cover->SetVectorParameterValue(TEXT("Noise_Strength"),FLinearColor(.84f,.225f,.078f,2.5f));
++		Cover->SetVectorParameterValue(TEXT("Noise1_Coordinates"),FLinearColor(6.3f,5.9f,10.4f,7.f));
++		Clouds->SetMaterial(Cover);
+ 	}
+ 	Clouds->SetViewSampleCountScale(1.25f);
+ 	Clouds->SetReflectionViewSampleCountScale(.72f);
+@@ -490,6 +496,7 @@ void AStrandBattle::BuildField()
+ 	if (UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"))) { Water = Place(Plane, FTransform(FQuat::Identity, ToUnreal(0, TideLow, 0), FVector(9000.f, 9000.f, 1.f))); Water->SetMaterial(0, StrandAssets::Material(TEXT("M_FieldRiver"))); Water->SetCastShadow(false); }
+ 
+ 	StrandField::Open(this, Keep, Gates);
++	Ruins.Open(this, Keep);
+ 
+ 	// the sea-bridge: a pier every 24 m, with a span between two whole piers unless it has fallen
+ 	auto Prop = [this](const TCHAR* Name, const TCHAR* Set, int32 Lods)
+@@ -755,6 +762,7 @@ void AStrandBattle::BuildArmies()
+ 		}
+ 	}
+ 	Effects.Open(this, Keep);
++	Weather.Open(this, Keep); Effects.Air = &Weather.Air; Sound.Air = &Weather.Air;
+ 	Scorpions = MakeShared<FStrandScorpions>(); Scorpions->Open(*this);
+ 	Cavalry = MakeShared<FStrandCavalry>(); Cavalry->Open(*this);
+ 	if(Town::IsSiege()) BuildSiege();
+@@ -1035,8 +1043,10 @@ void AStrandBattle::Tick(float Dt)
+ 	}
+ 	if (bDemo && !Story) Demo(Dt);
+ 	if (bAwaitControl) Dt=1.f/30.f;
++	Weather.Hold(Phase == EStrandPhase::Paused);
+ 	Dt = FMath::Min(Dt, 0.05f); MessageLeft -= Dt; MarkLeft -= Dt; if (!Sim || !Dragons[0] || !Dragons[1]) return; Sound.Hold(Phase == EStrandPhase::Paused); if (Phase == EStrandPhase::Paused) return;
+ 	Clock += Dt; Shake = FMath::Max(0.f, Shake - Dt * 1.6f); const bool bField = Phase != EStrandPhase::Menu, bPlaying = Phase == EStrandPhase::Playing, bRider = bField && Hero().Kind == EHeroKind::Rider;
++	if (bField) { Weather.Before(*Sim, Dt); Sim->Grip = Weather.Air.Grip(); }
+ 	Sim->EarX = float(Eye.X) / 100.f; Sim->EarZ = float(Eye.Y) / 100.f; const double T0 = FPlatformTime::Seconds(); if (bField) Sim->Step(Dt); else Troupe.Warm(); DemoCost[4] += (FPlatformTime::Seconds() - T0) * 1000.0;
+ 	CaptionLeft -= Dt;
+ 	bool bSurge = false;
+@@ -1048,7 +1058,18 @@ void AStrandBattle::Tick(float Dt)
+ 		if (Fighter)
+ 		{
+ 			const int32 WasFallen = Fighter->Falls; if (Fighter->Draw > 0.f) LastDraw = Fighter->Draw;
++			const bool bOnFoot = Story ? !Story->Mounted && !Story->Engine && !Story->Climbing(Sim->Player) : !Cavalry->HidesPlayer();
++			if (Duel) In = Duel->Before(Dt, In, bDemo || bAwaitControl ? FDuelInput() : StrandDuelInput(UGameplayStatics::GetPlayerController(this, 0)), bOnFoot);
++			if (Injury) In = Injury->Before(Dt, In, !bDemo && !bAwaitControl && StrandBindInput(UGameplayStatics::GetPlayerController(this, 0)), bOnFoot, Duel ? &Duel->HeavyRecovery : nullptr);
+ 			if(Story) Fighter->Update(Dt,In,*Dragons[1-Hero().Side]); else Cavalry->Play(*this, Dt, In);      // calls Fighter->Update while the player is on foot
++			if (Duel) Duel->After(Dt, *Dragons[1 - Hero().Side]);
++			if (Injury)
++			{
++				Injury->After(Dt);
++				if (Injury->bExhale) Sound.Ask(ESound::Shout, Fighter->Pos, .35f);      // until there is a sharp breath to play
++				if (Injury->bRegrip || Injury->bBound) Sound.Ask(ESound::Mail, Fighter->Pos, .8f);
++				if (Injury->bBinding) Sound.Ask(ESound::Tack, Fighter->Pos, .7f);
++			}
+ 			if (Hero().Kind == EHeroKind::Bow)
+ 			{
+ 				BowRecovery = Fighter->bLoosed ? 1.f : FMath::Max(0.f, BowRecovery - Dt/.25f);
+@@ -1083,8 +1104,10 @@ void AStrandBattle::Tick(float Dt)
+ 			UE_LOG(LogTemp, Verbose, TEXT("Strand dialogue: %s (%.2fs)"), UTF8_TO_TCHAR(Line.Speech->Clip), Length);
+ 		}
+ 	}
++	Weather.Frame(*Sim, *Dragons[0], *Dragons[1], Eye, bField ? Sound.Master * Sound.GetVolume(EBus::Effects) : 0.f, Dt);
++	Weather.Air.Tell(Ruins.Damage);      // burning scenery
+ 	{ FEars Ears; Ears.Pos = {float(Eye.X) / 100.f, float(Eye.Z) / 100.f, float(Eye.Y) / 100.f}; Ears.bField = bField; Ears.Fighter = bField ? Fighter.Get() : nullptr; Ears.Riding = bRider ? Hero().Side : -1; Ears.Mine = Hero().Side; Sound.Tick(Dt, *Sim, *Dragons[0], *Dragons[1], Ears); }      // hears the events before they are cleared
+-	DemoCost[7] += (FPlatformTime::Seconds() - S0) * 1000.0; ReadEvents(); MoveCamera(Dt); const double T1 = FPlatformTime::Seconds(); DrawArmies(Dt); Cavalry->Draw(*this, Dt); const double T2 = FPlatformTime::Seconds(); DrawDragons(Dt); Gates.Show(*Sim, Dt); if(Story) DrawSiege(); else if(!Town::IsSiege()) Scorpions->Draw(*this); CloudLayer.Frame(*Sim, Dragons, 2, Eye); Effects.bBowView = bFirstPerson && Fighter && Hero().Kind == EHeroKind::Bow; Effects.Frame(*Sim, *Dragons[0], *Dragons[1], Eye, Camera->GetForwardVector(), Dt); DemoCost[5] += (T2 - T1) * 1000.0; DemoCost[6] += (FPlatformTime::Seconds() - T2) * 1000.0; if (Water) Water->SetWorldLocation(ToUnreal(0, Sim->Tide, 0)); if (Sand) Sand->SetScalarParameterValue(TEXT("Tide"), Sim->Tide);
++	DemoCost[7] += (FPlatformTime::Seconds() - S0) * 1000.0; ReadEvents(); MoveCamera(Dt); const double T1 = FPlatformTime::Seconds(); DrawArmies(Dt); Cavalry->Draw(*this, Dt); const double T2 = FPlatformTime::Seconds(); DrawDragons(Dt); Gates.Show(*Sim, Dt); if(Story) DrawSiege(); else if(!Town::IsSiege()) Scorpions->Draw(*this); CloudLayer.Frame(*Sim, Dragons, 2, Eye); Effects.bBowView = bFirstPerson && Fighter && Hero().Kind == EHeroKind::Bow; Effects.Frame(*Sim, *Dragons[0], *Dragons[1], Eye, Camera->GetForwardVector(), Dt); if (bField) Ruins.Frame(Effects, *Dragons[0], *Dragons[1], Eye, Dt); DemoCost[5] += (T2 - T1) * 1000.0; DemoCost[6] += (FPlatformTime::Seconds() - T2) * 1000.0; if (Water) Water->SetWorldLocation(ToUnreal(0, Sim->Tide, 0)); if (Sand) Sand->SetScalarParameterValue(TEXT("Tide"), Sim->Tide);
+ 	if (bPlaying && Sim->Winner >= 0) Phase = EStrandPhase::Over;
+ 	if(bDemo && bField) Measure((T2-T1)*1000);
+ }
+@@ -1320,7 +1343,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		Near.Reset(); const float Edge = Settings.CloseRange * 100.f;
+ 		for (int32 I = 0; I < B.Count; ++I)
+ 		{
+-			if (B.Out[I] || LookOf[I] < 0 || (Story && Cavalry->Horsemen() && Story->Cohort[I]==3 && !B.Dead[I])) continue; const FVector To = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]) - Eye; const float Far = float(To.Size()); if (Far > Edge * 1.15f || (Far > Edge && (!Troupe.BodyOf.IsValidIndex(I) || Troupe.BodyOf[I] == INDEX_NONE))) continue;
++			if (B.Out[I] || LookOf[I] < 0 || (Story && Story->Cohort[I]==3 && Cavalry->ShowsSiegeRider(I,B.Dead[I]>0.f))) continue; const FVector To = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]) - Eye; const float Far = float(To.Size()); if (Far > Edge * 1.15f || (Far > Edge && (!Troupe.BodyOf.IsValidIndex(I) || Troupe.BodyOf[I] == INDEX_NONE))) continue;
+ 			const bool bBehind = Far > 300.f && FVector::DotProduct(To, Forward) < Far * CosHalf; Near.Add({I, LookOf[I], Far * (bBehind ? 2.5f : 1.f) * (B.Dead[I] >= 1.f ? 1.6f : 1.f)});      // those in view and still fighting come first
+ 		}
+ 		Troupe.Embody(Near, B.Count);
+@@ -1369,7 +1392,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		Mix=Weight*(.10f+.13f*(1.f+Part(12)));
+ 	};
+ 	// Fade runs from 0 to 1 as he comes closer.
+-	auto Half=[&](int32 I,FVector Spot,float Fade)
++	auto Half=[&](int32 I,FVector Spot,float Fade,float Share)
+ 	{
+ 		const int32 Id=CrowdOf[I];
+ 		auto& Crowd=Crowds[Id];
+@@ -1379,7 +1402,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		float Heading=B.Yaw[I];
+ 		Loosen(Sets[Id],I,Spot,Heading,A,C,Mix);
+ 		const float Hurt=B.Act[I]==EAct::Stagger ? .18f*FMath::Max(0.f,1.f-4.f*B.ActT[I]) : 0.f;
+-		const float Row=float(CloseCombat.MiddleSoldier(B,I,Crowd.Rig,A,C,Mix,Heading));
++		const float Row=float(CloseCombat.MiddleSoldier(B,I,Crowd.Rig,A,C,Mix,Heading,Dt,Clock,Share));
+ 		const float D[]={Row,Row,0.f,Heading,B.Stamp[I],Hurt,Fade};
+ 		const uint32 Style=StyleOf(I);
+ 		const bool Solid=Fade>=1.f;
+@@ -1417,10 +1440,11 @@ void AStrandBattle::DrawArmies(float Dt)
+ 	// Looking through a drawn bow brings faces nearer without moving the eye.
+ 	const float Zoom=FMath::Clamp(FMath::Tan(FMath::DegreesToRadians(35.f))/FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView*.5f)),1.f,3.f);
+ 	const float Farthest=FaceDistance.GetValueOnGameThread()*Zoom;
++	CloseCombat.Lively=FMath::Clamp(SoldierGait.GetValueOnGameThread(),0.f,1.5f);
+ 	TArray<FFront,TInlineAllocator<512>> Middle;
+ 	for (int32 I = 0; I < B.Count; ++I)
+ 	{
+-		if ((Story && (Story->Climbing(I) || (Cavalry->Horsemen() && Story->Cohort[I]==3 && !B.Dead[I]))) || B.Out[I] || CrowdOf[I] == 255 || (bFull && Troupe.BodyOf[I] != INDEX_NONE)) continue; const FVector Spot = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]), To = Spot - Eye; const float Far = float(To.Size()) / 100.f;
++		if ((Story && (Story->Climbing(I) || (Story->Cohort[I]==3 && Cavalry->ShowsSiegeRider(I,B.Dead[I]>0.f)))) || B.Out[I] || CrowdOf[I] == 255 || (bFull && Troupe.BodyOf[I] != INDEX_NONE)) continue; const FVector Spot = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]), To = Spot - Eye; const float Far = float(To.Size()) / 100.f;
+ 		// Keep weapon reach beyond the view edge. At this sun angle
+ 		// an off-camera infantry shadow can still extend about 7 m.
+ 		const float Axial=float(FVector::DotProduct(To,Forward))*.01f;
+@@ -1462,7 +1486,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		const float Far=Middle[J].Distance;
+ 		const FVector Spot=ToUnreal(B.X[I],B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f),B.Z[I]);
+ 		const float Fade=J<FStrandCloseCombat::MiddleCapacity ? Far<CloseRange ? 1.f : FMath::Clamp((MiddleEdge-Far)/FadeBand,0.f,1.f) : 0.f;
+-		if (Fade>0.f) Half(I,Spot,Fade);
++		if (Fade>0.f) Half(I,Spot,Fade,FMath::SmoothStep(0.f,1.f,(MiddleEdge-Far)/(2.f*FadeBand)));
+ 		// The crowd's version stays underneath until he is fully there.
+ 		// Beyond the capacity the crowd is too dense for its most detailed mesh.
+ 		if (Fade<1.f) Draw(I,FMath::Max(Level(Far),int32(J>=FStrandCloseCombat::MiddleCapacity)),Spot,false);
+@@ -1485,6 +1509,8 @@ void AStrandBattle::DrawArmies(float Dt)
+ 			for (auto& Attack : S.Attack) Attack=S.Shoot;
+ 			if (S.Dodge->Last>=Crowds[Crowd].Grip.Bank.Rows) S.Dodge=S.Block;
+ 		}
++		CloseCombat.Injury=Injury.Get();
++		const float Bloody=FMath::Max(F.Hurt,Injury ? .45f*Injury->Blood() : 0.f);      // it stays on him after the wound has passed
+ 		float A, C, Mix; Legs(S, F.Phase, F.Amp, bFirstPerson ? 0.f : 1.f, 0.42f, A, C, Mix);
+ 		const FVec Velocity=F.Velocity();
+ 		FStrandStride Base=Footing(S,F.Phase,F.Amp,F.Yaw,Velocity.X,Velocity.Z,
+@@ -1500,8 +1526,9 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		}
+ 		else if (F.Attack > 0.f)
+ 		{
+-			Base.Action=1; Base.Variation=F.Combo;
+-			C=S.Attack[F.Combo%3]->Row(F.Attack);
++			const int32 Blow = Duel && Duel->Stroke != EStroke::None ? Duel->Clip() : F.Combo % 3;
++			Base.Action=1; Base.Variation=Blow;
++			C=S.Attack[Blow]->Row(F.Attack);
+ 			Mix=FMath::SmoothStep(0.f,.145f,FMath::Min(F.Attack,1.f-F.Attack));
+ 		}
+ 		else if (F.Hero.Kind == EHeroKind::Bow)
+@@ -1536,7 +1563,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 			const FQuat View = FRotationMatrix::MakeFromYZ(Camera->GetForwardVector(), Camera->GetUpVector()).ToQuat();
+ 			const float Carry=F.Hero.Kind==EHeroKind::Blade ? 7.f*(1.f-F.Guard) : 0.f;
+ 			const FVector Origin = Eye - View.RotateVector(FVector(0,-22,161+Carry));
+-			float PoseData[6] = {A, C, Mix, 0.f, 2.f, F.Hurt};
++			float PoseData[6] = {A, C, Mix, 0.f, 2.f, Bloody};
+ 			if (!F.IsDown())
+ 			{
+ 				// Brace the shield during guard, load the striking
+@@ -1562,9 +1589,9 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		else if (Crowds[Crowd].Detailed)
+ 		{
+ 			const float Row=float(CloseCombat.ThirdPerson(B,F,Crowds[Crowd].Rig,A,C,Mix,Base,Dt,Clock));
+-			Assemble(Crowds[Crowd],HeroIndex,At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}),Row,F.Yaw,2.f,F.Hurt);
++			Assemble(Crowds[Crowd],HeroIndex,At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}),Row,F.Yaw,2.f,Bloody);
+ 		}
+-		else ShowSoldier(Crowd, 0, At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}), F.Yaw, A, C, Mix, 2.f, F.Hurt, HeroIndex);
++		else ShowSoldier(Crowd, 0, At(F.Pos+FVec{0,Story && Story->Mounted?1.18f:0.f,0}), F.Yaw, A, C, Mix, 2.f, Bloody, HeroIndex);
+ 	}
+ 	CloseCombat.Finish(B,Dt,Clock,Effects);
+ 	for (int32 I=0; I<FaceCount && HasHeads; ++I)
+@@ -1858,10 +1885,11 @@ void AStrandBattle::TestView(FVec& Want, FVec& Look, float& Fov)
+ void AStrandBattle::ClearFog()
+ {
+ 	const float Above=CloudAbove(float(Eye.Z)*.01f);
+-	if (!GroundFog || FMath::Abs(Above-FogClear)<(Above<=0.f || Above>=1.f ? 1e-4f : .01f)) return;
+-	FogClear=Above;
+-	GroundFog->SetFogDensity(FogDeep*(1.f-Above));
+-	GroundFog->SetSecondFogDensity(FogLow*(1.f-Above));
++	const float Haze=Weather.Haze();
++	if (!GroundFog || (FMath::Abs(Above-FogClear)<(Above<=0.f || Above>=1.f ? 1e-4f : .01f) && FMath::Abs(Haze-Weather.HazeShown)<.005f)) return;
++	FogClear=Above; Weather.HazeShown=Haze;
++	GroundFog->SetFogDensity(FogDeep*Haze*(1.f-Above));
++	GroundFog->SetSecondFogDensity(FogLow*Haze*(1.f-Above));
+ }
+ // Blur rises in a sprint, a blow taken and a fast flight, and is held back
+ // while the view turns. See Core/StrandBlur.h.
+@@ -1934,7 +1962,7 @@ void AStrandBattle::MoveCamera(float Dt)
+ 			const float Stride = Fighter->Phase;
+ 			const float Sway = Fighter->Amp * (1.f-.85f*Aim);
+ 			const float Dip = .13f * FMath::Sin(UE_PI * Fighter->Dodging());
+-			const float Bob=Height-Dip-.018f*Sway*FMath::Cos(2.f*Stride);
++			const float Bob=Height-Dip-(Injury ? Injury->Dip() : 0.f)-.018f*Sway*FMath::Cos(2.f*Stride);
+ 			const float Side=.014f*Sway*FMath::Sin(Stride);
+ 			if (bSnap) { CameraBob.Reset(Bob); CameraSide.Reset(Side); }
+ 			Want=Fighter->Pos+FVec{0,CameraBob.Follow(Bob,36.f,Dt),0}
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.h b/unreal/Strand/Source/Strand/StrandBattle.h
+index 2dd1cb2..e8a9d20 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.h
++++ b/unreal/Strand/Source/Strand/StrandBattle.h
+@@ -2,7 +2,9 @@
+ #pragma once
+ #include "CoreMinimal.h"
+ #include "Core/StrandBlur.h"
++#include "Core/StrandDuel.h"
+ #include "Core/StrandHeroes.h"
++#include "Core/StrandInjury.h"
+ #include "Core/StrandResponse.h"
+ #include "Core/StrandDialogue.h"
+ #include "Core/StrandFaces.h"
+@@ -13,8 +15,10 @@
+ #include "StrandClouds.h"
+ #include "StrandEffects.h"
+ #include "StrandField.h"
++#include "StrandRuins.h"
+ #include "StrandSound.h"
+ #include "StrandTroupe.h"
++#include "StrandWeatherView.h"
+ #include "StrandMounts.h"
+ #include "Core/StrandSiege.h"
+ #include "StrandBattle.generated.h"
+@@ -73,6 +77,8 @@ public:
+ 	EStrandPhase Phase = EStrandPhase::Menu;
+ 	int32 HeroIndex = 0, MarkKind = 0; float MarkLeft = 0, MessageLeft = 0; FString Message;
+ 	TUniquePtr<Strand::FBattle> Sim; TUniquePtr<Strand::FFighter> Fighter; TUniquePtr<Strand::FDragon> Dragons[2];
++	TUniquePtr<Strand::FDuel> Duel;      // holds references to the fighter and the battle, so it stands after them and goes before them
++	TUniquePtr<Strand::FInjury> Injury;      // and this goes round the duel
+ 	const Strand::FHero& Hero() const { return Strand::Town::IsSiege()?Strand::SiegeHero(HeroIndex):Strand::Heroes[HeroIndex]; }
+ 	FStrandSound Sound;
+ 	Strand::FUtterance Caption;
+@@ -169,7 +175,9 @@ private:
+ 	StrandField::FGates Gates;
+ 	FStrandClouds CloudLayer;      // the cloud the dragons fight in
+ 	FStrandEffects Effects;      // fire, sparks, blood, arrows, mud and dust
++	FStrandRuins Ruins;      // what fire and heavy blows do to the scenery
+ 	float Clock = 0, Yaw = 0, Pitch = 0, Shake = 0, DragonHurt = 0, DragonClip[2] = {0, 0}, DragonBlend[2] = {0, 0}, Jaw[2] = {0, 0}; int32 DragonFalls = 0; bool bSnap = true, bWasDown = false;
++	FStrandWeather Weather;      // the wind and rain that everything shares
+ 	FVector Eye = FVector::ZeroVector;
+ 	Strand::FResponse Stroke[2], Tempo[2], MouthOpen[2], Lens, CameraKick, CameraBob, CameraSide;
+ 	float LastJolt=0.f, GroundView=0.f;
+diff --git a/unreal/Strand/Source/Strand/StrandCavalry.cpp b/unreal/Strand/Source/Strand/StrandCavalry.cpp
+index e48e7b2..841d7ce 100644
+--- a/unreal/Strand/Source/Strand/StrandCavalry.cpp
++++ b/unreal/Strand/Source/Strand/StrandCavalry.cpp
+@@ -122,13 +122,13 @@ void FStrandCavalry::OpenKind(AStrandBattle& Game, int32 K)
+ 
+ void FStrandCavalry::Muster(AStrandBattle& Game)
+ {
+-	bSaddled = bBody = bEyeKnown = false; Saddle = FSaddle{}; Rules.Reset(); if (!bReady) return;
++	bSaddled = bBody = bEyeKnown = bSiegeMount = false; Saddle = FSaddle{}; Rules.Reset(); if (!bReady) return;
+ 	Rules = MakeUnique<FCavalry>(); Rules->Muster(60, Town::IsSiege() ? 948u : uint32(FMath::Rand()) + 1u);
+     if (Town::IsSiege()) Rules->Riders.resize(60);
+ 	const float Odds[2][12] = {{.22f, .20f, .10f, .05f, 0, .12f, .10f, .10f, .03f, .02f, .04f, .02f}, {.12f, .06f, .02f, .14f, .06f, .18f, .06f, .08f, .10f, .06f, .06f, .06f}};      // the blacks ride dark horses, the greens lighter ones
+ 	for (FRider& R : Rules->Riders) { float Roll = FMath::Frac(R.Seed * 7.13f + .31f); R.Coat = R.Side == Attacker ? 2 : 4; if (!R.bLeader) for (int32 C = 0; C < Coats; ++C) if ((Roll -= Odds[R.Side == Attacker ? 0 : 1][C]) < 0.f) { R.Coat = C; break; } }
+ 	HorseSteps.Init(FStep(), Most); RiderSteps.Init(FStep(), Most);
+-	const int32 N = int32(Rules->Riders.size()) + 1; check(N <= Most); Fallen.Reset(); Fallen.SetNum(N); Beats.Reset(); Beats.SetNum(N); Aims.Init(0.f, N); Moods.Init(0.f, N); for (FBeat& B : Beats) B.Snort = FMath::FRandRange(2.f, 25.f);
++	const int32 N = int32(Rules->Riders.size()) + 1; check(N <= Most); Falls.Reset(N); Fallen.Reset(); Fallen.SetNum(N); Beats.Reset(); Beats.SetNum(N); Aims.Init(0.f, N); Moods.Init(0.f, N); for (FBeat& B : Beats) B.Snort = FMath::FRandRange(2.f, 25.f);
+ }
+ 
+ void FStrandCavalry::Play(AStrandBattle& Game, float Dt, const FHeroInput& In)
+@@ -180,13 +180,27 @@ void FStrandCavalry::Pose(const FHorse& H, const FSeat& Seat, float Seed, float
+ 	PoseHorse(Clips, H, Mood, Horse); if (!bRider) return; float* Man = RiderMats.GetData() + Row * Men * 12; PoseRider(H, Horse, Seat, Man); PoseBow(Man, Drawn, bArrow);
+ }
+ 
++void FStrandCavalry::Fall(AStrandBattle& Game, FHorse& H, float Seed, float Size, int32 Build, int32 Row, float Dt)
++{
++	const float Girth[3] = {1.f, .95f, 1.14f}, Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Game.Eye)) / 100.f;
++	Falls.Frame(Row, H, HorseMats.GetData() + Row * HorseRig::Joints * 12, Dt, Far, Size, Girth[Build], Seed, Game.Sim->Open(), {H.HitX, 0, H.HitZ});
++}
++
++int32 FStrandCavalry::Under(const FFallen& F, FTumble::FLump* Out, int32 Room) const { return Falls.Near(F.At.X, F.At.Z, 3.f, Out, Room); }
++
++bool FStrandCavalry::ShowsSiegeRider(int32 Man, bool bDead) const
++{
++	const int32 I = Man - 300; if (!Rules) return false;
++	return !bDead || (Fallen.IsValidIndex(I) && I < int32(Rules->Riders.size()) && Fallen[I].Body.Known);
++}
++
+ void FStrandCavalry::PosePlayer(AStrandBattle& Game, float Dt)
+ {
+-	const int32 Row = Fallen.Num() - 1; FFallen& Me = Fallen[Row]; const FFighter& F = *Game.Fighter; const bool bUp = Saddle.State >= EMount::Up && Saddle.State <= EMount::Off; const FHorse& H = Saddle.Horse;
+-	Pose(H, Saddle.Seat(F), .37f, Dt, Row, bUp, F.Draw, F.Draw > .02f || Saddle.Aiming > .6f);
++	const int32 Row = Fallen.Num() - 1; FFallen& Me = Fallen[Row]; const FFighter& F = *Game.Fighter; const bool bUp = Saddle.State >= EMount::Up && Saddle.State <= EMount::Off; FHorse& H = Saddle.Horse;
++	Pose(H, Saddle.Seat(F), .37f, Dt, Row, bUp, F.Draw, F.Draw > .02f || Saddle.Aiming > .6f); if (Saddle.bHorse) Fall(Game, H, .37f, 1.f, CoatList[Saddle.Coat].Build, Row, Dt);
+ 	float* Man = RiderMats.GetData() + Row * Men * 12;
+ 	if (bUp) { FMemory::Memcpy(Me.Mat, Man, sizeof(Me.Mat)); Me.At = {H.X, H.Y, H.Z}; Me.Yaw = H.Yaw; FCombatant A = Body(Me, Game.Hero().Side); Me.Body.Watch(A, Dt); }
+-	else if (bBody) { FCombatant A = Body(Me, Game.Hero().Side); Me.Body.Open = Game.Sim->Open(); Me.Body.Step(A, Dt, F.Dead > 0.f); FMemory::Memcpy(Man, Me.Mat, sizeof(Me.Mat)); PoseBow(Man, 0.f, false); }
++	else if (bBody) { FCombatant A = Body(Me, Game.Hero().Side); Me.Body.Open = Game.Sim->Open(); FTumble::FLump Lumps[24]; const int32 Count = Under(Me, Lumps, 24); Me.Body.Step(A, Dt, F.Dead > 0.f, Lumps, Count); FMemory::Memcpy(Man, Me.Mat, sizeof(Me.Mat)); PoseBow(Man, 0.f, false); }
+ }
+ 
+ bool FStrandCavalry::View(AStrandBattle& Game, float Dt, FVec& Want, FVec& LookTo, float& Fov, float& Follow)
+@@ -207,7 +221,7 @@ bool FStrandCavalry::View(AStrandBattle& Game, float Dt, FVec& Want, FVec& LookT
+ 	Fov = 64.f + .8f * Fast - 22.f * Aim; Follow = 16.f; return true;
+ }
+ 
+-void FStrandCavalry::Hooves(AStrandBattle& Game, const FHorse& H, FBeat& B, float Seed, float Dt, bool bMine)
++void FStrandCavalry::Hooves(AStrandBattle& Game, const FHorse& H, FBeat& B, float Seed, float Dt, bool bMine, int32 Row)
+ {
+ 	const float Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Game.Eye)) / 100.f; const bool bStep = H.Move >= EHorseMove::Walk && H.Move <= EHorseMove::Back;
+ 	if (bStep && B.Move == H.Move && Far < 70.f && H.Up <= 0.f) for (int32 I = 0; I < 4; ++I)
+@@ -219,7 +233,9 @@ void FStrandCavalry::Hooves(AStrandBattle& Game, const FHorse& H, FBeat& B, floa
+ 	}
+ 	if (B.Move == EHorseMove::Jump && H.Move == EHorseMove::Jump && B.At < .74f && H.At >= .74f && Far < 70.f) for (int32 I = 0; I < 2; ++I) { const FVec Hoof = Out({HoofX[I], 0, .7f}, H.X, H.Y, H.Z, H.Yaw); Game.Sound.Ask(ESound::Hoof, Hoof, 1.f, .05f * I); Game.Effects.Cardmaker().Hoof(*Game.Sim, Hoof, Heading(H.Yaw, 0.f), 12.f); }
+ 	if ((H.Move == EHorseMove::Rear || H.Move == EHorseMove::Death || H.Move == EHorseMove::Fall) && B.Move != H.Move && Far < 120.f) Game.Sound.Ask(ESound::Neigh, {H.X, H.Y + 2.f, H.Z}, bMine ? .9f : .7f);
+-	if ((H.Move == EHorseMove::Death || H.Move == EHorseMove::Fall) && B.At < .5f && H.At >= .5f && Far < 70.f) { Game.Sound.Ask(ESound::Fall, {H.X, H.Y, H.Z}, 1.f); for (int32 I = 0; I < 4; ++I) Game.Effects.Cardmaker().Hoof(*Game.Sim, Out({HoofX[I] * 4.f, 0, HoofZ[I]}, H.X, H.Y, H.Z, H.Yaw), Heading(H.Yaw, 0.f), 10.f); }
++	// a falling body is heard when it lands; the clip, far off, half way through
++	const bool bLimp = Falls.Falling(Row); const float Slam = Falls.Landed(Row);
++	if ((bLimp ? Slam > 0.f : H.IsDown() && B.At < .5f && H.At >= .5f) && Far < 70.f) { Game.Sound.Ask(ESound::Fall, {H.X, H.Y, H.Z}, bLimp ? FMath::Clamp(.45f + .14f * Slam, .5f, 1.f) : 1.f); for (int32 I = 0; I < 4; ++I) Game.Effects.Cardmaker().Hoof(*Game.Sim, Out({HoofX[I] * 4.f, 0, HoofZ[I]}, H.X, H.Y, H.Z, H.Yaw), Heading(H.Yaw, 0.f), 10.f); }
+ 	if (!H.IsDown() && (B.Snort -= Dt * (H.Speed > 6.f ? 3.f : 1.f)) <= 0.f) { B.Snort = FMath::FRandRange(9.f, 28.f); if (Far < 40.f) Game.Sound.Ask(ESound::Snort, Out({0, 1.75f, 1.45f}, H.X, H.Y, H.Z, H.Yaw), bMine ? .7f : .6f); }
+ 	B.Move = H.Move; B.At = H.At;
+ }
+@@ -243,8 +259,8 @@ void FStrandCavalry::Step(AStrandBattle& Game, float Dt, bool bField)
+ 		}
+ 	}
+ 	Rules->Events.clear();
+-	for (int32 I = 0; I < int32(Rules->Riders.size()); ++I) if (!Rules->Riders[I].bAway) Hooves(Game, Rules->Riders[I].Horse, Beats[I], Rules->Riders[I].Seed, Dt, false);
+-	if (bSaddled && Saddle.bHorse) Hooves(Game, Saddle.Horse, Beats.Last(), .37f, Dt, Saddle.Mounted());
++	for (int32 I = 0; I < int32(Rules->Riders.size()); ++I) if (!Rules->Riders[I].bAway) Hooves(Game, Rules->Riders[I].Horse, Beats[I], Rules->Riders[I].Seed, Dt, false, I);
++	if (bSaddled && Saddle.bHorse) Hooves(Game, Saddle.Horse, Beats.Last(), .37f, Dt, Saddle.Mounted(), Fallen.Num() - 1);
+ }
+ 
+ void FStrandCavalry::ShowHorse(const FHorse& H, int32 Coat, int32 Armour, int32 Side, float Seed, float Size, int32 Row, const FVector& Eye)
+@@ -312,24 +328,38 @@ void FStrandCavalry::Draw(AStrandBattle& Game, float Dt)
+         if (Town::IsSiege())
+         {
+             const int32 J=300+I;
+-            if (!Game.Story || Game.Sim->Out[J] || Game.Sim->Dead[J]) continue;
++            if (!Game.Story || Game.Sim->Out[J]) continue;
+             const FBattle& B=*Game.Sim;
+             Rules->Squadrons[R.Squad].State=Game.Story->Charge ? ESquad::Charge : ESquad::Form;
+-            TrackSiegeHorse(R.Horse,{B.X[J],B.Y[J],B.Z[J]},B.Yaw[J],FMath::Sqrt(B.VX[J]*B.VX[J]+B.VZ[J]*B.VZ[J]),Dt);
+-            Hooves(Game,R.Horse,Beats[I],R.Seed,Dt,false);
++            if (B.Dead[J]>0)
++            {      // both go down, the horse under him; they lie there as long as the siege keeps the dead
++                if (R.Gone==0.f)
++                {
++                    const float Way=B.Yaw[J]+B.Fall[J]; R.Horse.HitX=FMath::Sin(Way); R.Horse.HitZ=FMath::Cos(Way); R.bLeft=B.Fall[J]<0;
++                    R.Horse.Start(R.Horse.Speed>4.5f ? EHorseMove::Fall : EHorseMove::Death);
++                }
++                R.Gone+=FMath::Max(Dt,.001f); R.Horse.Step({},Dt,B.Open());
++            }
++            else
++            {
++                if (R.Gone>0.f) { R.Gone=0; R.Horse.Place(B.X[J],B.Z[J],B.Yaw[J]); Fallen[I]=FFallen{}; Beats[I]=FBeat{}; }      // another has taken his place
++                TrackSiegeHorse(R.Horse,{B.X[J],B.Y[J],B.Z[J]},B.Yaw[J],FMath::Sqrt(B.VX[J]*B.VX[J]+B.VZ[J]*B.VZ[J]),Dt);
++            }
++            Hooves(Game,R.Horse,Beats[I],R.Seed,Dt,false,I);
+         }
+-        if (R.bAway) continue; const FHorse& H = R.Horse; const FSquadron& U = Rules->Squadrons[R.Squad]; FFallen& F = Fallen[I]; const float Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Eye)) / 100.f, Size = .965f + .07f * FMath::Frac(R.Seed * 5.7f); const bool bUp = R.Gone == 0.f, bSpear = !R.bLeader && FMath::Frac(R.Seed * 3.1f) < .5f;
++        if (R.bAway) continue; FHorse& H = R.Horse; const FSquadron& U = Rules->Squadrons[R.Squad]; FFallen& F = Fallen[I]; const float Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Eye)) / 100.f, Size = .965f + .07f * FMath::Frac(R.Seed * 5.7f); const bool bUp = R.Gone == 0.f, bSpear = !R.bLeader && FMath::Frac(R.Seed * 3.1f) < .5f;
+ 		FSeat S; S.bShield = true; S.bLeft = R.bLeft; S.Look = R.Strike > 0.f ? (R.bLeft ? .9f : -.9f) : .18f * FMath::Sin(Clock * .4f + R.Seed * 30.f); const bool bLevel = bSpear && (U.State == ESquad::Charge || U.State == ESquad::Through) && H.Speed > 5.f;
+ 		if (R.Strike > 0.f) { S.Arms = bSpear ? EArms::Couch : EArms::Strike; S.At = 1.f - R.Strike; S.Weight = bSpear ? 1.f : FMath::SmoothStep(0.f, 1.f, FMath::Min(1.f, FMath::Min(S.At, R.Strike) * 9.f)); }
+ 		else { const float To = bLevel ? 1.f : U.State == ESquad::Broken ? .3f : 1.f; Aims[I] = FMath::FInterpConstantTo(Aims[I], To, Dt, 2.f); S.Arms = bLevel ? EArms::Couch : EArms::Carry; S.Weight = FMath::SmoothStep(0.f, 1.f, Aims[I]); }
+ 		if (R.bLeader && U.State == ESquad::Charge && R.Strike <= 0.f && U.Clock > 22.f) S.Arms = EArms::Point;      // he points the way
+-		Pose(H, S, R.Seed, Dt, I, bUp, 0.f, false); float* Man = RiderMats.GetData() + I * Men * 12;
++		const FVec Thrown{H.VX(), 0, H.VZ()};      // before the fall takes the horse's speed
++		Pose(H, S, R.Seed, Dt, I, bUp, 0.f, false); Fall(Game, H, R.Seed, Size, CoatList[R.Coat].Build, I, Dt); float* Man = RiderMats.GetData() + I * Men * 12;
+ 		const int32 Armour = R.bLeader ? (R.Side == Attacker ? Plate : Silver) : R.Side == Attacker ? (R.Slot % 4 == 1 ? Scales : -1) : (R.Slot % 5 == 1 ? Silver : -1); ShowHorse(H, R.Coat, R.Gone > 19.f ? -1 : Armour, R.Side, R.Seed, Size, I, Eye);
+ 		if (bUp) { F.At = {H.X, H.Y, H.Z}; F.Yaw = H.Yaw; if (Far < 95.f) { FMemory::Memcpy(F.Mat, Man, sizeof(F.Mat)); FCombatant A = Body(F, R.Side); F.Body.Watch(A, Dt); } else F.Body.Known = false; }
+ 		else
+ 		{
+-			if (!F.bDown) { F.bDown = true; const float X = FMath::Sin(H.Yaw), Z = FMath::Cos(H.Yaw), Side = R.bLeft ? -1.f : 1.f; F.Body.Start({H.VX(), 0, H.VZ()}, {Z * 85.f * Side - X * 40.f, 35.f, -X * 85.f * Side - Z * 40.f}, 1.35f); }
+-			if (!F.Body.Known) continue; FCombatant A = Body(F, R.Side); F.Body.Open = Game.Sim->Open(); if (Far < 110.f || R.Gone < 4.f) F.Body.Step(A, Dt, true); FMemory::Memcpy(Man, F.Mat, sizeof(F.Mat)); PoseBow(Man, 0.f, false);
++			if (!F.bDown) { F.bDown = true; const float X = FMath::Sin(H.Yaw), Z = FMath::Cos(H.Yaw), Side = R.bLeft ? -1.f : 1.f; F.Body.Start(Thrown, {Z * 85.f * Side - X * 40.f, 35.f, -X * 85.f * Side - Z * 40.f}, 1.35f); }
++			if (!F.Body.Known) continue; FCombatant A = Body(F, R.Side); F.Body.Open = Game.Sim->Open(); FTumble::FLump Lumps[24]; if (Far < 110.f || R.Gone < 4.f) { const int32 Count = Under(F, Lumps, 24); F.Body.Step(A, Dt, true, Lumps, Count); } FMemory::Memcpy(Man, F.Mat, sizeof(F.Mat)); PoseBow(Man, 0.f, false);
+ 		}
+ 		ShowMan((R.Side == Attacker ? 0 : 3) + (bSpear ? 1 : 0), 30000 + I, At(F.At), F.Yaw, Size, I, bUp ? 0.f : .3f, Eye, false);
+ 	}
+@@ -339,12 +369,25 @@ void FStrandCavalry::Draw(AStrandBattle& Game, float Dt)
+         FHorse& H=Saddle.Horse;
+         const auto V=F.Velocity();
+         TrackSiegeHorse(H,F.Pos,F.Yaw,FMath::Sqrt(V.X*V.X+V.Z*V.Z),Dt);
+-        Hooves(Game,H,Beats[N],.37f,Dt,true);
++        if (H.IsDown()) H.Place(F.Pos.X,F.Pos.Z,F.Yaw);
++        bSiegeMount=true; Hooves(Game,H,Beats[N],.37f,Dt,true,N);
+         FSeat Seat; Seat.bShield=F.Guard>.1f; Seat.Arms=EArms::Carry;
+-        Pose(H,Seat,.37f,Dt,N,!Game.bFirstPerson,F.Draw,F.Draw>.02f);
++        Pose(H,Seat,.37f,Dt,N,!Game.bFirstPerson,F.Draw,F.Draw>.02f); Fall(Game,H,.37f,1.f,CoatList[2].Build,N,Dt);
+         ShowHorse(H,2,Plate,Game.Hero().Side,.37f,1.f,N,Eye);
+         if(!Game.bFirstPerson) ShowMan(Game.Hero().Side*3+int32(Game.Hero().Kind),Game.HeroIndex,At(F.Pos),H.Yaw,1.f,N,F.Hurt*.4f,Eye,false);
+     }
++    else if (Game.Story && bSiegeMount)
++    {      // he died in the saddle, or got down. A horse that lost him goes down with him
++        FHorse& H=Saddle.Horse;
++        if (!Game.Fighter || Game.Fighter->Dead<=0.f) bSiegeMount=false;
++        else
++        {
++            if (!H.IsDown()) { H.HitX=-FMath::Sin(Game.Fighter->HitFrom); H.HitZ=-FMath::Cos(Game.Fighter->HitFrom); H.Start(H.Speed>4.5f ? EHorseMove::Fall : EHorseMove::Death); }
++            H.Step({},Dt,Game.Sim->Open()); Hooves(Game,H,Beats[N],.37f,Dt,true,N);
++            Pose(H,FSeat{},.37f,Dt,N,false,0.f,false); Fall(Game,H,.37f,1.f,CoatList[2].Build,N,Dt);
++            ShowHorse(H,2,Plate,Game.Hero().Side,.37f,1.f,N,Eye);
++        }
++    }
+     else if (bSaddled && Game.Fighter)
+     {
+ 		const FHorse& H = Saddle.Horse; if (Saddle.bHorse) ShowHorse(H, Saddle.Coat, -1, Game.Hero().Side, .37f, 1.f, N, Eye);
+diff --git a/unreal/Strand/Source/Strand/StrandCavalry.h b/unreal/Strand/Source/Strand/StrandCavalry.h
+index 8149351..921197e 100644
+--- a/unreal/Strand/Source/Strand/StrandCavalry.h
++++ b/unreal/Strand/Source/Strand/StrandCavalry.h
+@@ -2,6 +2,7 @@
+ // horse, and turns what happens into sound, dust and words. The models come from tools/horse. Without them there are no horses.
+ #pragma once
+ #include "CoreMinimal.h"
++#include "Core/StrandHorseFall.h"
+ #include "Core/StrandSaddle.h"
+ #include "Core/StrandTumble.h"
+ #include "StrandBattle.h"
+@@ -22,6 +23,7 @@ public:
+ 	bool Riding() const { return bReady && Saddle.Mounted(); }
+ 	bool TakesHold() const { return Offer() >= 0 || Riding(); }      // E means the horse and not "Hold the line"
+ 	const Strand::FSaddle& Player() const { return Saddle; }
++	bool ShowsSiegeRider(int32 Man, bool bDead) const;      // false: the crowd draws him
+ 	const Strand::FCavalry* Horsemen() const { return Rules.Get(); }      // for the test cameras
+ 
+ private:
+@@ -39,11 +41,13 @@ private:
+ 	void Pose(const Strand::FHorse& H, const Strand::FSeat& Seat, float Seed, float Dt, int32 Row, bool bRider, float Drawn, bool bArrow);
+ 	void ShowHorse(const Strand::FHorse& H, int32 Coat, int32 Armour, int32 Side, float Seed, float Size, int32 Row, const FVector& Eye);
+ 	void ShowMan(int32 Kind, int32 Who, const FVector& Spot, float Yaw, float Size, int32 Row, float Hurt, const FVector& Eye, bool bInside);
+-	void Hooves(AStrandBattle& Game, const Strand::FHorse& H, FBeat& Beat, float Seed, float Dt, bool bMine);
++	void Hooves(AStrandBattle& Game, const Strand::FHorse& H, FBeat& Beat, float Seed, float Dt, bool bMine, int32 Row);
++	void Fall(AStrandBattle& Game, Strand::FHorse& H, float Seed, float Size, int32 Build, int32 Row, float Dt);      // after Pose: a dying horse is a body and not a clip
++	int32 Under(const FFallen& F, Strand::FTumble::FLump* Out, int32 Room) const;      // the fallen horses that a thrown man comes down on
+ 	Strand::FCombatant Body(FFallen& F, int32 Side) const;
+ 	void PosePlayer(AStrandBattle& Game, float Dt);
+-	bool bReady = false, bSaddled = false, bBody = false;
+-	TUniquePtr<Strand::FCavalry> Rules; Strand::FSaddle Saddle;
++	bool bReady = false, bSaddled = false, bBody = false, bSiegeMount = false;
++	TUniquePtr<Strand::FCavalry> Rules; Strand::FSaddle Saddle; Strand::FHorseFalls Falls;
+ 	FStrandRig Rows, Horses, Riders;      // the clips, kept on the processor; this frame's horses; this frame's riders
+ 	Strand::FHorseRows Clips; TArray<float> HorseMats, RiderMats, Aims, Moods;
+ 	FStrandPool Body_[Coats][BodyLods], Mane[Coats][Lods], Tail[Coats][Lods], Tack[Kits][Builds][Lods]; FKind Kinds[6];
+diff --git a/unreal/Strand/Source/Strand/StrandCloseCombat.h b/unreal/Strand/Source/Strand/StrandCloseCombat.h
+index 1390018..4537542 100644
+--- a/unreal/Strand/Source/Strand/StrandCloseCombat.h
++++ b/unreal/Strand/Source/Strand/StrandCloseCombat.h
+@@ -10,6 +10,8 @@
+ #include "Core/StrandRecoil.h"
+ #include "Core/StrandTumble.h"
+ #include "Core/StrandCarriage.h"
++#include "Core/StrandGait.h"
++#include "Core/StrandInjury.h"
+ #include "Core/StrandTrail.h"
+ 
+ // One row per fighter, shared by all material groups. An actor's simulation
+@@ -40,6 +42,11 @@ struct FStrandCloseCombat
+ 	int32 MiddleCount=0;
+ 	TArray<float> Matrices;
+ 	TMap<int32,FReaction> Reactions;
++	// How each man moves. Shared by both palettes, so that he does not change his step when he comes near.
++	struct FWalk { Strand::FCarriage Carriage; Strand::FGait Gait; float LastSeen=-1.f; };
++	TMap<int32,FWalk> Walks;
++	float Lively=1.f; // Strand.Gait
++	const Strand::FInjury* Injury=nullptr; // the player's. Set each frame before he is drawn
+ 	TMap<int32,float> Blows;
+ 	// Kept apart from the reactions: a body lies where it fell even after the camera has been elsewhere.
+ 	struct FFallen { Strand::FTumble Body; float LastSeen=-1.f, Landed=-99.f; };
+@@ -123,6 +130,7 @@ struct FStrandCloseCombat
+ 	void Reset()
+ 	{
+ 		Reactions.Reset();
++		Walks.Reset();
+ 		Blows.Reset();
+ 		Fallen.Reset();
+ 		Actors.Reset();
+@@ -224,14 +232,26 @@ struct FStrandCloseCombat
+ 		for (auto It=Fallen.CreateIterator(); It; ++It)
+ 			if (++Kept>MostFallen*3/4 && It.Value().LastSeen<Time) It.RemoveCurrent();
+ 	}
+-	// A row for a soldier of the middle distance: the crowd's own pose, so
+-	// that he does not move when the crowd's mesh takes over behind him.
+-	int32 MiddleSoldier(const Strand::FBattle& B,int32 I,const FStrandRig& Rig,float A,float C,float Mix,float Heading)
++	// A row for a soldier of the middle distance. Share fades his own way of
++	// moving out towards the crowd's plain pose, so that he does not move
++	// when the crowd's mesh takes over behind him.
++	int32 MiddleSoldier(const Strand::FBattle& B,int32 I,const FStrandRig& Rig,float A,float C,float Mix,float Heading,
++		float Dt,float Time,float Share)
+ 	{
+ 		check(MiddleCount<MiddleCapacity && Rig.Joints<=MiddleBones);
+ 		float* M=MiddleMatrices.GetData()+MiddleCount*MiddleStride;
+ 		const FStrandSample First(Rig,A), Second(Rig,C);
+ 		for (int32 K=0; K<12*Rig.Joints; ++K) M[K]=FMath::Lerp(First[K],Second[K],Mix);
++		if (Share>0.f && Lively>0.f && !B.Falling(I) && B.Act[I]!=Strand::EAct::Down && B.Act[I]!=Strand::EAct::Rise)
++		{
++			FWalk& Walk=Walks.FindOrAdd(I);
++			Walk.LastSeen=Time;
++			float Plain[MiddleStride];
++			FMemory::Memcpy(Plain,M,12*Rig.Joints*sizeof(float));
++			Walk.Carriage.Step(B,I,M,Dt);
++			Walk.Gait.Step(B,I,M,Time,Lively);
++			for (int32 K=0; K<12*Rig.Joints; ++K) M[K]=FMath::Lerp(Plain[K],M[K],Share);
++		}
+ 		MiddleTrail.Note(I,FVector4f(B.X[I],B.Y[I],B.Z[I],Heading),Strand::DrawnTall(I,B.Seed[I]));
+ 		return MiddleCount++;
+ 	}
+@@ -270,6 +290,7 @@ struct FStrandCloseCombat
+ 		FighterIds[Row]=B.Player;
+ 		float* M=Layer(B.Player,Rig,Row,Legs,A,C,Mix,Dt,Time,F.Yaw);
+ 		Trail.Note(B.Player,FVector4f(F.Pos.X,F.Pos.Y,F.Pos.Z,F.Yaw),1.05f);
++		if (Injury) Injury->Pose(M);
+ 		if (!F.IsDown())
+ 		{
+ 			Strand::FCombatant Actor{B.Player,int(F.Hero.Kind),F.Hero.Side,F.Pos,F.Yaw,1.05f,M};
+@@ -293,6 +314,7 @@ struct FStrandCloseCombat
+ 		if (Dt>.16f) Grip.Reset();
+ 		Grip.Sample(Pose,Dt,Left,Right,M,F);
+ 		Grip.Motion.Step(M,F,Dt,Heading,Pitch);
++		if (Injury) Injury->View(M);
+ 		// The hands move with their component, and Unreal knows where that was.
+ 		Trail.Note(HandsId,FVector4f(0,0,0,0),1.f);
+ 		Actors.Add(Strand::FCombatant{B.Player,int(F.Hero.Kind),F.Hero.Side,At,Heading,1.05f,M,true,Pitch});
+@@ -311,6 +333,12 @@ struct FStrandCloseCombat
+ 			R.LastSeen=Time;
+ 			const int I=Actor.Id;
+ 			R.Carriage.Step(B,I,Actor.Mat,Dt);
++			if (Lively>0.f)
++			{
++				FWalk& Walk=Walks.FindOrAdd(I);
++				Walk.LastSeen=Time;
++				Walk.Gait.Step(B,I,Actor.Mat,Time,Lively);
++			}
+ 			R.Recoil.Step(B,I,Actor.Mat,Dt);
+ 			R.Feet.Step(Actor,Dt,B.Act[I]!=Strand::EAct::Dodge,{B.VX[I],0,B.VZ[I]},B.Amp[I],B.Phase[I]);
+ 			R.Bearing.Step(B,Actor.Id,Actor.Mat,Time,Dt,.25f*Blows.FindRef(Actor.Id));
+@@ -351,6 +379,8 @@ struct FStrandCloseCombat
+ 		}
+ 		for (auto It=Reactions.CreateIterator(); It; ++It)
+ 			if (Time-It.Value().LastSeen>.25f) It.RemoveCurrent();
++		for (auto It=Walks.CreateIterator(); It; ++It)
++			if (Time-It.Value().LastSeen>.25f) It.RemoveCurrent();
+ 		check(Trail.Now.Num()==Count && MiddleTrail.Now.Num()==MiddleCount);
+ 		Trail.Write(Matrices.GetData(),Stride,Capacity+1,Stood);
+ 		MiddleTrail.Write(MiddleMatrices.GetData(),MiddleStride,MiddleCapacity,Stood);
+diff --git a/unreal/Strand/Source/Strand/StrandEffects.cpp b/unreal/Strand/Source/Strand/StrandEffects.cpp
+index 25f0d49..103ecec 100644
+--- a/unreal/Strand/Source/Strand/StrandEffects.cpp
++++ b/unreal/Strand/Source/Strand/StrandEffects.cpp
+@@ -299,9 +299,10 @@ void FStrandEffects::Arrows(const FBattle& Battle, const FVector& Look)
+ }
+ void FStrandEffects::Frame(const FBattle& Battle, const FDragon& Pale, const FDragon& Rust, const FVector& InEye, const FVector& Look, float Dt)
+ {
+-	if (!Owner) return; Eye = InEye; const FDragon* Both[2] = {&Pale, &Rust}; Fx.Thick = FMath::Clamp(CVarHaze.GetValueOnGameThread(), 0.f, 3.f); Fx.Step(Battle, Both, FVec{float(Eye.X) / 100.f, float(Eye.Z) / 100.f, float(Eye.Y) / 100.f}, FVec{float(Look.X), float(Look.Z), float(Look.Y)}, Dt);
++	if (!Owner) return; Eye = InEye; const FDragon* Both[2] = {&Pale, &Rust}; Fx.Thick = FMath::Clamp(CVarHaze.GetValueOnGameThread(), 0.f, 3.f); if (Air) Air->Tell(Fx); Fx.Step(Battle, Both, FVec{float(Eye.X) / 100.f, float(Eye.Z) / 100.f, float(Eye.Y) / 100.f}, FVec{float(Look.X), float(Look.Z), float(Look.Y)}, Dt);
+ 	WindTime += Dt;
+ 	GroundDetail({float(Eye.X)*.01f,float(Eye.Z)*.01f,float(Eye.Y)*.01f});
++	if (Air) Air->Blow(Fx, Battle, {float(Eye.X)*.01f,float(Eye.Z)*.01f,float(Eye.Y)*.01f}, Dt);
+ 	// see-through things are drawn after the cloud, so each one high up is faded by the cloud that lies in front of it
+ 	const FVec Seen{float(Eye.X) * .01f, float(Eye.Z) * .01f, float(Eye.Y) * .01f}; constexpr float CloudFloor = 200.f;
+ 	for (int32 S = 0; S < Sheets; ++S)
+diff --git a/unreal/Strand/Source/Strand/StrandEffects.h b/unreal/Strand/Source/Strand/StrandEffects.h
+index 30b4181..da4dd4b 100644
+--- a/unreal/Strand/Source/Strand/StrandEffects.h
++++ b/unreal/Strand/Source/Strand/StrandEffects.h
+@@ -3,6 +3,7 @@
+ #pragma once
+ #include "CoreMinimal.h"
+ #include "Core/StrandFx.h"
++#include "Core/StrandWeather.h"
+ 
+ class AActor;
+ class UDecalComponent;
+@@ -24,6 +25,7 @@ public:
+ 	Strand::FFx& Cardmaker() { return Fx; }      // for whoever has an effect of its own to ask for
+ 	void Touches(Strand::FCombatant* Actors, int32 Count);
+ 	bool bBowView = false;
++	Strand::FWeather* Air = nullptr;      // whose wind and rain the effects follow
+ 	void Frame(const Strand::FBattle& Battle, const Strand::FDragon& Pale, const Strand::FDragon& Rust, const FVector& InEye, const FVector& Look, float Dt);
+ 
+ private:
+diff --git a/unreal/Strand/Source/Strand/StrandMounts.cpp b/unreal/Strand/Source/Strand/StrandMounts.cpp
+index 223bbf5..70e8fff 100644
+--- a/unreal/Strand/Source/Strand/StrandMounts.cpp
++++ b/unreal/Strand/Source/Strand/StrandMounts.cpp
+@@ -84,7 +84,7 @@ void AStrandBattle::ShowBeasts(float Dt, bool bRider)
+ 		const ESound Roar = S ? ESound::RoarRust : ESound::RoarPale;
+ 		for (const FClawNote& N : C.Notes)
+ 		{
+-			const float Far = FVector::Dist(ToUnreal(N.At.X, N.At.Y, N.At.Z), Eye) / 100.f, Felt = N.Force * FMath::Clamp(1.3f - Far / 70.f, 0.f, 1.f); Effects.Claw(*Sim, N, C.Length); if (bMine && N.Kills > 0) { MarkKind = 1; MarkLeft = 0.2f; }
++			const float Far = FVector::Dist(ToUnreal(N.At.X, N.At.Y, N.At.Z), Eye) / 100.f, Felt = N.Force * FMath::Clamp(1.3f - Far / 70.f, 0.f, 1.f); Effects.Claw(*Sim, N, C.Length); Ruins.Claw(N, *Dragons[S], C.Length); if (bMine && N.Kills > 0) { MarkKind = 1; MarkLeft = 0.2f; }
+ 			switch (N.What)
+ 			{
+ 			case EClawEvent::Touchdown: Sound.Ask(ESound::Fall, N.At, 1.6f); Sound.Ask(ESound::ClashHeavy, N.At, 0.35f); Shake = FMath::Max(Shake, 0.55f * Felt); break;
+diff --git a/unreal/Strand/Source/Strand/StrandScorpions.cpp b/unreal/Strand/Source/Strand/StrandScorpions.cpp
+index 26f125f..0613eba 100644
+--- a/unreal/Strand/Source/Strand/StrandScorpions.cpp
++++ b/unreal/Strand/Source/Strand/StrandScorpions.cpp
+@@ -143,6 +143,7 @@ void FStrandScorpions::Happened(AStrandBattle& Game, const FShotEvent& E)
+ 	const bool bRider = !Game.Fighter && Game.Hero().Kind == EHeroKind::Rider, bTarget = bRider && Game.Hero().Side != Rules->Holder;
+ 	const float Far = float(FVector::Dist(At(E.At), Game.Eye)) / 100.f, Close = FMath::Clamp(1.2f - Far / 60.f, 0.f, 1.f);
+ 	Game.Effects.Cardmaker().Shot(*Game.Sim, E);
++	Game.Ruins.Bolt(E);
+ 	switch (E.Type)
+ 	{
+ 	case EShot::Aim:
+diff --git a/unreal/Strand/Source/Strand/StrandSound.cpp b/unreal/Strand/Source/Strand/StrandSound.cpp
+index cc99e1a..11b455a 100644
+--- a/unreal/Strand/Source/Strand/StrandSound.cpp
++++ b/unreal/Strand/Source/Strand/StrandSound.cpp
+@@ -84,6 +84,7 @@ void FStrandSound::Play(const FCue& Cue)
+ void FStrandSound::Tick(float Dt, const FBattle& Battle, const FDragon& Pale, const FDragon& Rust, const FEars& Ears)
+ {
+ 	if (!Owner) return; Clock += Dt; Scape.Update(Dt, Battle, Pale, Rust, Ears);
++	if (Air && Air->Now.Soak > .3f) for (FCue& C : Scape.Cues) if (C.Sound == ESound::StepSand && Air->Wetness(C.At) > .45f) C.Sound = ESound::StepMud;
+ 	for (int32 I = Waiting.Num() - 1; I >= 0; --I) if ((Waiting[I].Left -= Dt) <= 0.f) { Play(Waiting[I].Cue); Waiting.RemoveAtSwap(I); }
+ 	for (const FCue& C : Scape.Cues) if (C.Delay <= Dt) Play(C); else Waiting.Add({C, C.Delay});      // sound takes a second to cross 343 metres
+ 	for (int32 B = 0; B < int32(EBed::Count); ++B) if (UAudioComponent* C = Beds[B]) { const FBedState& S = Scape.Beds[B]; if (BedInfo[B].bPlaced) C->SetWorldLocation(ToUnreal(S.At.X, S.At.Y, S.At.Z)); const float V = S.Loud * Gain(BedInfo[B].Bus); if (FMath::Abs(C->VolumeMultiplier - V) > 0.002f || (V == 0.f && C->VolumeMultiplier != 0.f)) C->SetVolumeMultiplier(V); }
+diff --git a/unreal/Strand/Source/Strand/StrandSound.h b/unreal/Strand/Source/Strand/StrandSound.h
+index 9e553f2..9d15576 100644
+--- a/unreal/Strand/Source/Strand/StrandSound.h
++++ b/unreal/Strand/Source/Strand/StrandSound.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ #include "CoreMinimal.h"
+ #include "Core/StrandSoundscape.h"
++#include "Core/StrandWeather.h"
+ 
+ class UAudioComponent;
+ class USoundAttenuation;
+@@ -21,6 +22,7 @@ public:
+ 	void SetVolume(Strand::EBus Bus, float Volume) { Volumes[int32(Bus)] = FMath::Clamp(Volume, 0.f, 1.f); }      // for a settings screen: 0 to 1
+ 	float GetVolume(Strand::EBus Bus) const { return Volumes[int32(Bus)]; }
+ 	float Master = 1.f;
++	const Strand::FWeather* Air = nullptr;      // steps on rain-soaked ground sound like mud
+ private:
+ 	UAudioComponent* Speech = nullptr;
+ 	bool bDialogue = true;

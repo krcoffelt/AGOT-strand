@@ -28,6 +28,14 @@ You can land from 90 m or lower, where there is room, on ground that is not too 
 
 The dragon's body is worked out every frame in `Core/StrandBeast.cpp`: clips give the wingbeat, and on top of them the tail is a hanging chain, the neck and wings follow with weight, and each foot stays where it was put. `Core/StrandClaws.cpp` decides landing, walking and biting, for the enemy's dragon too. All numbers to tune are in `FClawTuning` at the top of `Core/StrandClaws.h`. Both read the skeleton from `Content/StrandData/dragon_*.sbone`. After changing the dragons' models run `python3 tools/dragonkit/beast_rig.py` from the repository root; `rebuild_mounts.py` does it by itself. Without a fitting `.sbone` the log says so and the dragons only fly. `Tests/beast_test.cpp` checks it all without Unreal.
 
+### How dragonfire moves
+
+`Core/StrandFlame.cpp` works out the breath, and `Core/StrandFx.cpp` draws it with the same cards as before. A dragon that is asked for fire throws one breath after another: each swells, wavers and dies away in one to two seconds, and a pause of about half a second follows. Burning fuel leaves the jaws at 130 m/s on top of the dragon's own speed, falls, slows, and takes about a quarter of a second to cross 30 m and 0.8 seconds to cross 87 m. Hot gas torn off it swells, rises and cools into smoke. Fuel that strikes ground, water, a wall or a roof splashes and rolls along it. All numbers to tune are in `FFlameTuning` at the top of `Core/StrandFlame.h`, and `Tests/flame_test.cpp` checks it without Unreal.
+
+The pictures of flame and smoke are 4096 x 4096, 512 pixels a frame, about 43 MB of video memory for the three. `DETAIL` in `Content/Python/strand_effects.py` adds threads finer than that on every card, and fades them out where they would be too small to see. To save memory, set Maximum Texture Size to 2048 on `T_Fx_Burst`, `T_Fx_Flame` and `T_Fx_Smoke`; the threads stay.
+
+`FFx::Hot` lists what the fire heats at this moment, as patches with a middle, a radius and kW per square metre. `FFx::Air` is the wind in metres a second and `FFx::Rain` runs from 0 to 1. Wind bends the breath and, once it blows harder than the usual breeze, carries the town's fire downwind. Rain leaves the breath alone, but what it sets alight burns up to 45% shorter and roofs catch up to 2.5 times more slowly. `Jets[Side].Flame.Land` and `bLanding` say where the breath comes down and whether it does. The battle's rules still burn men at `FDragon::Hit`, at once and through houses.
+
 ### The castle's scorpions
 
 Six great mounted crossbows stand on the gate towers, the keep's front corners and its hall towers. The Greens hold the castle, so they shoot only at the Blacks' dragon. **Fly as Gaemon Waters** and come within 260 m of the towers to meet them.
@@ -37,6 +45,14 @@ Six great mounted crossbows stand on the gate towers, the keep's front corners a
 - The crew needs eight seconds to wind and load again, and cannot shoot at a dragon that is steeply above. About a second of dragonfire burns a scorpion down for good.
 
 `Core/StrandScorpion.cpp` holds the rules and every number, and `FScorpions::Mounts` the places: change it with the castle. `StrandScorpions.cpp` draws them. The models, the winding and the crew's moves are made by `tools/battle/scorpion.py` and `scorpion_crew.py`, the sounds by `tools/sound/scorpions.py`, and `Tests/scorpion_test.cpp` checks that straight flight is punished and a turn at the warning always saves you.
+
+### What keeps a dragon from moving like a machine
+
+`Core/StrandBeastLife.cpp` adds what an animal does unasked, and `Core/StrandBeast.cpp` bends the bones with it. Wingbeats come in bouts, each a little longer or shallower than the last, and between bouts it soars. The trunk bends with every stroke, the hind legs hang, tuck and kick one by one, and the head looks about. On foot no two steps are alike, hips and shoulders swing against each other and a footfall runs up the neck. Standing, it shifts its weight, moves a foot, sniffs the ground, looks over the field or shakes its head. Most of this stops while it bites, breathes fire or lands, and is toned down while you look out from its back.
+
+The eight numbers in `FBeastManner`, at the top of `Core/StrandBeastLife.h`, set how much of each: 1 is as made and 0 is off. Each dragon also has its own temper from its seed and size. The body times the wingbeats itself and writes them to `FDragon::Flap`, so the wing sound and the gusts keep to the wings you see. `FClaws::Blast` and `Draw` take the rhythm of the dragonfire: the neck draws back and the chest rises before a breath, and the neck and jaw go with the blast. `StrandMounts.cpp` fills them when `Core/StrandFlame.h` is in the project; without it the dragon breathes one steady breath.
+
+`Tests/life_test.cpp` checks this without Unreal, and `tools/dragonkit/motion_preview.cpp` films the real model walking, flying, landing and breathing fire.
 
 ## PS5 controller and settings
 
@@ -159,6 +175,7 @@ The 4096 × 4096 equipment textures use the local Poly Haven wood and leather sc
 - `Source/Strand/StrandGameMode.*`: menu, battle display, pause and result.
 - `Art`: source models. After changing them, run `python3 tools/battle/bake_unreal.py` from the repository root (needs numpy).
 - `Tests/sim_test.cpp`: run the rules without Unreal; the command is at the top of the file.
+- `Tests/run_tests.py`: builds and runs every `Tests/*_test.cpp` without Unreal; add `--battles` for the whole battles. GitHub runs both, see `.github/workflows`. A new `*_test.cpp` is picked up by itself.
 
 ## Using outside characters
 

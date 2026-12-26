@@ -1,0 +1,253 @@
+diff --git a/unreal/Strand/Source/Strand/Core/StrandHorse.cpp b/unreal/Strand/Source/Strand/Core/StrandHorse.cpp
+index 4763469..d8ac01f 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandHorse.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandHorse.cpp
+@@ -171,7 +171,7 @@ void FCavalry::Command(FSquadron& U, const FBattle& B, float Dt)
+ 
+ void FCavalry::Wound(int I, float Damage, float WX, float WZ)
+ {
+-	FRider& R = Riders[I]; if (!R.Fights()) return; (void)WX; (void)WZ;
++	FRider& R = Riders[I]; if (!R.Fights()) return; R.Horse.HitX = WX; R.Horse.HitZ = WZ;
+ 	if (Rand.Next() < .55f) { R.Horse.Health -= Damage * .5f; if (R.Horse.Health <= 0.f) { R.Horse.Start(R.Horse.Speed > 4.5f ? EHorseMove::Fall : EHorseMove::Death); R.Gone = .001f; R.Health = 0; Tell(ERideEvent::HorseDown, I); return; } }
+ 	else { R.Health -= Damage * .8f; if (R.Health <= 0.f) { R.Gone = .001f; Tell(ERideEvent::RiderDown, I); return; } }
+ 	if (R.Horse.Free() && Damage > .25f) R.Horse.Start(EHorseMove::Hit);
+diff --git a/unreal/Strand/Source/Strand/Core/StrandHorse.h b/unreal/Strand/Source/Strand/Core/StrandHorse.h
+index f5ecb8c..70c9752 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandHorse.h
++++ b/unreal/Strand/Source/Strand/Core/StrandHorse.h
+@@ -26,6 +26,7 @@ struct FHorse
+ 	EHorseMove Move = EHorseMove::Idle, Was = EHorseMove::Idle;
+ 	float At = 0, WasAt = 0, Mix = 1; // how far through the clip, 0 to 1, for this move and the one it is fading from; Mix is how much of this move shows
+ 	bool bBlocked = false;            // something solid stood in the way this step
++	float HitX = 0, HitZ = 0;         // the way the last blow went: a dying horse goes down away from it
+ 
+ 	void Place(float InX, float InZ, float InYaw);
+ 	void Step(const FHorseAsk& Ask, float Dt, unsigned Open);
+diff --git a/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp b/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp
+index 92024e2..a7939bf 100644
+--- a/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp
++++ b/unreal/Strand/Source/Strand/Core/StrandSaddle.cpp
+@@ -47,7 +47,7 @@ EBlow FSaddle::Struck(FFighter& F, float Damage, float DirX, float DirZ)
+ 	const bool bAimed = DirX != 0.f || DirZ != 0.f; if (bAimed) F.HitFrom = std::atan2(-DirX, -DirZ);
+ 	if (!bAimed || Rand.Next() < .42f)
+ 	{
+-		Horse.Health -= Damage * .24f; bHurtHorse = true; F.Shake = std::max(F.Shake, .1f + Damage * .5f); if (Horse.Free() && Damage > .3f && Horse.Speed < 6.f) Horse.Start(EHorseMove::Hit); if (bAimed) return EBlow::Landed;
++		Horse.Health -= Damage * .24f; Horse.HitX = DirX; Horse.HitZ = DirZ; bHurtHorse = true; F.Shake = std::max(F.Shake, .1f + Damage * .5f); if (Horse.Free() && Damage > .3f && Horse.Speed < 6.f) Horse.Start(EHorseMove::Hit); if (bAimed) return EBlow::Landed;
+ 	}
+ 	EBlow Result = EBlow::Landed; const float Facing = -(DirX * std::sin(F.LookYaw) + DirZ * std::cos(F.LookYaw));
+ 	if (bAimed && F.Guard > .5f && Facing > .1f && F.Stamina > .05f && F.Hero.Kind != EHeroKind::Bow) { F.Stamina = std::max(0.f, F.Stamina - .08f); Damage *= F.Hero.Kind == EHeroKind::Blade ? .08f : .35f; bGuarded = true; Result = EBlow::Blocked; F.Shake = std::max(F.Shake, .12f); F.GuardRecoil = 1.f; }
+diff --git a/unreal/Strand/Source/Strand/StrandBattle.cpp b/unreal/Strand/Source/Strand/StrandBattle.cpp
+index 94529b2..3a9e481 100644
+--- a/unreal/Strand/Source/Strand/StrandBattle.cpp
++++ b/unreal/Strand/Source/Strand/StrandBattle.cpp
+@@ -1320,7 +1320,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 		Near.Reset(); const float Edge = Settings.CloseRange * 100.f;
+ 		for (int32 I = 0; I < B.Count; ++I)
+ 		{
+-			if (B.Out[I] || LookOf[I] < 0 || (Story && Cavalry->Horsemen() && Story->Cohort[I]==3 && !B.Dead[I])) continue; const FVector To = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]) - Eye; const float Far = float(To.Size()); if (Far > Edge * 1.15f || (Far > Edge && (!Troupe.BodyOf.IsValidIndex(I) || Troupe.BodyOf[I] == INDEX_NONE))) continue;
++			if (B.Out[I] || LookOf[I] < 0 || (Story && Story->Cohort[I]==3 && Cavalry->ShowsSiegeRider(I,B.Dead[I]>0.f))) continue; const FVector To = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]) - Eye; const float Far = float(To.Size()); if (Far > Edge * 1.15f || (Far > Edge && (!Troupe.BodyOf.IsValidIndex(I) || Troupe.BodyOf[I] == INDEX_NONE))) continue;
+ 			const bool bBehind = Far > 300.f && FVector::DotProduct(To, Forward) < Far * CosHalf; Near.Add({I, LookOf[I], Far * (bBehind ? 2.5f : 1.f) * (B.Dead[I] >= 1.f ? 1.6f : 1.f)});      // those in view and still fighting come first
+ 		}
+ 		Troupe.Embody(Near, B.Count);
+@@ -1420,7 +1420,7 @@ void AStrandBattle::DrawArmies(float Dt)
+ 	TArray<FFront,TInlineAllocator<512>> Middle;
+ 	for (int32 I = 0; I < B.Count; ++I)
+ 	{
+-		if ((Story && (Story->Climbing(I) || (Cavalry->Horsemen() && Story->Cohort[I]==3 && !B.Dead[I]))) || B.Out[I] || CrowdOf[I] == 255 || (bFull && Troupe.BodyOf[I] != INDEX_NONE)) continue; const FVector Spot = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]), To = Spot - Eye; const float Far = float(To.Size()) / 100.f;
++		if ((Story && (Story->Climbing(I) || (Story->Cohort[I]==3 && Cavalry->ShowsSiegeRider(I,B.Dead[I]>0.f)))) || B.Out[I] || CrowdOf[I] == 255 || (bFull && Troupe.BodyOf[I] != INDEX_NONE)) continue; const FVector Spot = ToUnreal(B.X[I], B.Y[I]+(Story && Story->Cohort[I]==3 && !B.Dead[I]?1.18f:0.f), B.Z[I]), To = Spot - Eye; const float Far = float(To.Size()) / 100.f;
+ 		// Keep weapon reach beyond the view edge. At this sun angle
+ 		// an off-camera infantry shadow can still extend about 7 m.
+ 		const float Axial=float(FVector::DotProduct(To,Forward))*.01f;
+diff --git a/unreal/Strand/Source/Strand/StrandCavalry.cpp b/unreal/Strand/Source/Strand/StrandCavalry.cpp
+index e48e7b2..841d7ce 100644
+--- a/unreal/Strand/Source/Strand/StrandCavalry.cpp
++++ b/unreal/Strand/Source/Strand/StrandCavalry.cpp
+@@ -122,13 +122,13 @@ void FStrandCavalry::OpenKind(AStrandBattle& Game, int32 K)
+ 
+ void FStrandCavalry::Muster(AStrandBattle& Game)
+ {
+-	bSaddled = bBody = bEyeKnown = false; Saddle = FSaddle{}; Rules.Reset(); if (!bReady) return;
++	bSaddled = bBody = bEyeKnown = bSiegeMount = false; Saddle = FSaddle{}; Rules.Reset(); if (!bReady) return;
+ 	Rules = MakeUnique<FCavalry>(); Rules->Muster(60, Town::IsSiege() ? 948u : uint32(FMath::Rand()) + 1u);
+     if (Town::IsSiege()) Rules->Riders.resize(60);
+ 	const float Odds[2][12] = {{.22f, .20f, .10f, .05f, 0, .12f, .10f, .10f, .03f, .02f, .04f, .02f}, {.12f, .06f, .02f, .14f, .06f, .18f, .06f, .08f, .10f, .06f, .06f, .06f}};      // the blacks ride dark horses, the greens lighter ones
+ 	for (FRider& R : Rules->Riders) { float Roll = FMath::Frac(R.Seed * 7.13f + .31f); R.Coat = R.Side == Attacker ? 2 : 4; if (!R.bLeader) for (int32 C = 0; C < Coats; ++C) if ((Roll -= Odds[R.Side == Attacker ? 0 : 1][C]) < 0.f) { R.Coat = C; break; } }
+ 	HorseSteps.Init(FStep(), Most); RiderSteps.Init(FStep(), Most);
+-	const int32 N = int32(Rules->Riders.size()) + 1; check(N <= Most); Fallen.Reset(); Fallen.SetNum(N); Beats.Reset(); Beats.SetNum(N); Aims.Init(0.f, N); Moods.Init(0.f, N); for (FBeat& B : Beats) B.Snort = FMath::FRandRange(2.f, 25.f);
++	const int32 N = int32(Rules->Riders.size()) + 1; check(N <= Most); Falls.Reset(N); Fallen.Reset(); Fallen.SetNum(N); Beats.Reset(); Beats.SetNum(N); Aims.Init(0.f, N); Moods.Init(0.f, N); for (FBeat& B : Beats) B.Snort = FMath::FRandRange(2.f, 25.f);
+ }
+ 
+ void FStrandCavalry::Play(AStrandBattle& Game, float Dt, const FHeroInput& In)
+@@ -180,13 +180,27 @@ void FStrandCavalry::Pose(const FHorse& H, const FSeat& Seat, float Seed, float
+ 	PoseHorse(Clips, H, Mood, Horse); if (!bRider) return; float* Man = RiderMats.GetData() + Row * Men * 12; PoseRider(H, Horse, Seat, Man); PoseBow(Man, Drawn, bArrow);
+ }
+ 
++void FStrandCavalry::Fall(AStrandBattle& Game, FHorse& H, float Seed, float Size, int32 Build, int32 Row, float Dt)
++{
++	const float Girth[3] = {1.f, .95f, 1.14f}, Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Game.Eye)) / 100.f;
++	Falls.Frame(Row, H, HorseMats.GetData() + Row * HorseRig::Joints * 12, Dt, Far, Size, Girth[Build], Seed, Game.Sim->Open(), {H.HitX, 0, H.HitZ});
++}
++
++int32 FStrandCavalry::Under(const FFallen& F, FTumble::FLump* Out, int32 Room) const { return Falls.Near(F.At.X, F.At.Z, 3.f, Out, Room); }
++
++bool FStrandCavalry::ShowsSiegeRider(int32 Man, bool bDead) const
++{
++	const int32 I = Man - 300; if (!Rules) return false;
++	return !bDead || (Fallen.IsValidIndex(I) && I < int32(Rules->Riders.size()) && Fallen[I].Body.Known);
++}
++
+ void FStrandCavalry::PosePlayer(AStrandBattle& Game, float Dt)
+ {
+-	const int32 Row = Fallen.Num() - 1; FFallen& Me = Fallen[Row]; const FFighter& F = *Game.Fighter; const bool bUp = Saddle.State >= EMount::Up && Saddle.State <= EMount::Off; const FHorse& H = Saddle.Horse;
+-	Pose(H, Saddle.Seat(F), .37f, Dt, Row, bUp, F.Draw, F.Draw > .02f || Saddle.Aiming > .6f);
++	const int32 Row = Fallen.Num() - 1; FFallen& Me = Fallen[Row]; const FFighter& F = *Game.Fighter; const bool bUp = Saddle.State >= EMount::Up && Saddle.State <= EMount::Off; FHorse& H = Saddle.Horse;
++	Pose(H, Saddle.Seat(F), .37f, Dt, Row, bUp, F.Draw, F.Draw > .02f || Saddle.Aiming > .6f); if (Saddle.bHorse) Fall(Game, H, .37f, 1.f, CoatList[Saddle.Coat].Build, Row, Dt);
+ 	float* Man = RiderMats.GetData() + Row * Men * 12;
+ 	if (bUp) { FMemory::Memcpy(Me.Mat, Man, sizeof(Me.Mat)); Me.At = {H.X, H.Y, H.Z}; Me.Yaw = H.Yaw; FCombatant A = Body(Me, Game.Hero().Side); Me.Body.Watch(A, Dt); }
+-	else if (bBody) { FCombatant A = Body(Me, Game.Hero().Side); Me.Body.Open = Game.Sim->Open(); Me.Body.Step(A, Dt, F.Dead > 0.f); FMemory::Memcpy(Man, Me.Mat, sizeof(Me.Mat)); PoseBow(Man, 0.f, false); }
++	else if (bBody) { FCombatant A = Body(Me, Game.Hero().Side); Me.Body.Open = Game.Sim->Open(); FTumble::FLump Lumps[24]; const int32 Count = Under(Me, Lumps, 24); Me.Body.Step(A, Dt, F.Dead > 0.f, Lumps, Count); FMemory::Memcpy(Man, Me.Mat, sizeof(Me.Mat)); PoseBow(Man, 0.f, false); }
+ }
+ 
+ bool FStrandCavalry::View(AStrandBattle& Game, float Dt, FVec& Want, FVec& LookTo, float& Fov, float& Follow)
+@@ -207,7 +221,7 @@ bool FStrandCavalry::View(AStrandBattle& Game, float Dt, FVec& Want, FVec& LookT
+ 	Fov = 64.f + .8f * Fast - 22.f * Aim; Follow = 16.f; return true;
+ }
+ 
+-void FStrandCavalry::Hooves(AStrandBattle& Game, const FHorse& H, FBeat& B, float Seed, float Dt, bool bMine)
++void FStrandCavalry::Hooves(AStrandBattle& Game, const FHorse& H, FBeat& B, float Seed, float Dt, bool bMine, int32 Row)
+ {
+ 	const float Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Game.Eye)) / 100.f; const bool bStep = H.Move >= EHorseMove::Walk && H.Move <= EHorseMove::Back;
+ 	if (bStep && B.Move == H.Move && Far < 70.f && H.Up <= 0.f) for (int32 I = 0; I < 4; ++I)
+@@ -219,7 +233,9 @@ void FStrandCavalry::Hooves(AStrandBattle& Game, const FHorse& H, FBeat& B, floa
+ 	}
+ 	if (B.Move == EHorseMove::Jump && H.Move == EHorseMove::Jump && B.At < .74f && H.At >= .74f && Far < 70.f) for (int32 I = 0; I < 2; ++I) { const FVec Hoof = Out({HoofX[I], 0, .7f}, H.X, H.Y, H.Z, H.Yaw); Game.Sound.Ask(ESound::Hoof, Hoof, 1.f, .05f * I); Game.Effects.Cardmaker().Hoof(*Game.Sim, Hoof, Heading(H.Yaw, 0.f), 12.f); }
+ 	if ((H.Move == EHorseMove::Rear || H.Move == EHorseMove::Death || H.Move == EHorseMove::Fall) && B.Move != H.Move && Far < 120.f) Game.Sound.Ask(ESound::Neigh, {H.X, H.Y + 2.f, H.Z}, bMine ? .9f : .7f);
+-	if ((H.Move == EHorseMove::Death || H.Move == EHorseMove::Fall) && B.At < .5f && H.At >= .5f && Far < 70.f) { Game.Sound.Ask(ESound::Fall, {H.X, H.Y, H.Z}, 1.f); for (int32 I = 0; I < 4; ++I) Game.Effects.Cardmaker().Hoof(*Game.Sim, Out({HoofX[I] * 4.f, 0, HoofZ[I]}, H.X, H.Y, H.Z, H.Yaw), Heading(H.Yaw, 0.f), 10.f); }
++	// a falling body is heard when it lands; the clip, far off, half way through
++	const bool bLimp = Falls.Falling(Row); const float Slam = Falls.Landed(Row);
++	if ((bLimp ? Slam > 0.f : H.IsDown() && B.At < .5f && H.At >= .5f) && Far < 70.f) { Game.Sound.Ask(ESound::Fall, {H.X, H.Y, H.Z}, bLimp ? FMath::Clamp(.45f + .14f * Slam, .5f, 1.f) : 1.f); for (int32 I = 0; I < 4; ++I) Game.Effects.Cardmaker().Hoof(*Game.Sim, Out({HoofX[I] * 4.f, 0, HoofZ[I]}, H.X, H.Y, H.Z, H.Yaw), Heading(H.Yaw, 0.f), 10.f); }
+ 	if (!H.IsDown() && (B.Snort -= Dt * (H.Speed > 6.f ? 3.f : 1.f)) <= 0.f) { B.Snort = FMath::FRandRange(9.f, 28.f); if (Far < 40.f) Game.Sound.Ask(ESound::Snort, Out({0, 1.75f, 1.45f}, H.X, H.Y, H.Z, H.Yaw), bMine ? .7f : .6f); }
+ 	B.Move = H.Move; B.At = H.At;
+ }
+@@ -243,8 +259,8 @@ void FStrandCavalry::Step(AStrandBattle& Game, float Dt, bool bField)
+ 		}
+ 	}
+ 	Rules->Events.clear();
+-	for (int32 I = 0; I < int32(Rules->Riders.size()); ++I) if (!Rules->Riders[I].bAway) Hooves(Game, Rules->Riders[I].Horse, Beats[I], Rules->Riders[I].Seed, Dt, false);
+-	if (bSaddled && Saddle.bHorse) Hooves(Game, Saddle.Horse, Beats.Last(), .37f, Dt, Saddle.Mounted());
++	for (int32 I = 0; I < int32(Rules->Riders.size()); ++I) if (!Rules->Riders[I].bAway) Hooves(Game, Rules->Riders[I].Horse, Beats[I], Rules->Riders[I].Seed, Dt, false, I);
++	if (bSaddled && Saddle.bHorse) Hooves(Game, Saddle.Horse, Beats.Last(), .37f, Dt, Saddle.Mounted(), Fallen.Num() - 1);
+ }
+ 
+ void FStrandCavalry::ShowHorse(const FHorse& H, int32 Coat, int32 Armour, int32 Side, float Seed, float Size, int32 Row, const FVector& Eye)
+@@ -312,24 +328,38 @@ void FStrandCavalry::Draw(AStrandBattle& Game, float Dt)
+         if (Town::IsSiege())
+         {
+             const int32 J=300+I;
+-            if (!Game.Story || Game.Sim->Out[J] || Game.Sim->Dead[J]) continue;
++            if (!Game.Story || Game.Sim->Out[J]) continue;
+             const FBattle& B=*Game.Sim;
+             Rules->Squadrons[R.Squad].State=Game.Story->Charge ? ESquad::Charge : ESquad::Form;
+-            TrackSiegeHorse(R.Horse,{B.X[J],B.Y[J],B.Z[J]},B.Yaw[J],FMath::Sqrt(B.VX[J]*B.VX[J]+B.VZ[J]*B.VZ[J]),Dt);
+-            Hooves(Game,R.Horse,Beats[I],R.Seed,Dt,false);
++            if (B.Dead[J]>0)
++            {      // both go down, the horse under him; they lie there as long as the siege keeps the dead
++                if (R.Gone==0.f)
++                {
++                    const float Way=B.Yaw[J]+B.Fall[J]; R.Horse.HitX=FMath::Sin(Way); R.Horse.HitZ=FMath::Cos(Way); R.bLeft=B.Fall[J]<0;
++                    R.Horse.Start(R.Horse.Speed>4.5f ? EHorseMove::Fall : EHorseMove::Death);
++                }
++                R.Gone+=FMath::Max(Dt,.001f); R.Horse.Step({},Dt,B.Open());
++            }
++            else
++            {
++                if (R.Gone>0.f) { R.Gone=0; R.Horse.Place(B.X[J],B.Z[J],B.Yaw[J]); Fallen[I]=FFallen{}; Beats[I]=FBeat{}; }      // another has taken his place
++                TrackSiegeHorse(R.Horse,{B.X[J],B.Y[J],B.Z[J]},B.Yaw[J],FMath::Sqrt(B.VX[J]*B.VX[J]+B.VZ[J]*B.VZ[J]),Dt);
++            }
++            Hooves(Game,R.Horse,Beats[I],R.Seed,Dt,false,I);
+         }
+-        if (R.bAway) continue; const FHorse& H = R.Horse; const FSquadron& U = Rules->Squadrons[R.Squad]; FFallen& F = Fallen[I]; const float Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Eye)) / 100.f, Size = .965f + .07f * FMath::Frac(R.Seed * 5.7f); const bool bUp = R.Gone == 0.f, bSpear = !R.bLeader && FMath::Frac(R.Seed * 3.1f) < .5f;
++        if (R.bAway) continue; FHorse& H = R.Horse; const FSquadron& U = Rules->Squadrons[R.Squad]; FFallen& F = Fallen[I]; const float Far = float(FVector::Dist(ToUnreal(H.X, H.Y, H.Z), Eye)) / 100.f, Size = .965f + .07f * FMath::Frac(R.Seed * 5.7f); const bool bUp = R.Gone == 0.f, bSpear = !R.bLeader && FMath::Frac(R.Seed * 3.1f) < .5f;
+ 		FSeat S; S.bShield = true; S.bLeft = R.bLeft; S.Look = R.Strike > 0.f ? (R.bLeft ? .9f : -.9f) : .18f * FMath::Sin(Clock * .4f + R.Seed * 30.f); const bool bLevel = bSpear && (U.State == ESquad::Charge || U.State == ESquad::Through) && H.Speed > 5.f;
+ 		if (R.Strike > 0.f) { S.Arms = bSpear ? EArms::Couch : EArms::Strike; S.At = 1.f - R.Strike; S.Weight = bSpear ? 1.f : FMath::SmoothStep(0.f, 1.f, FMath::Min(1.f, FMath::Min(S.At, R.Strike) * 9.f)); }
+ 		else { const float To = bLevel ? 1.f : U.State == ESquad::Broken ? .3f : 1.f; Aims[I] = FMath::FInterpConstantTo(Aims[I], To, Dt, 2.f); S.Arms = bLevel ? EArms::Couch : EArms::Carry; S.Weight = FMath::SmoothStep(0.f, 1.f, Aims[I]); }
+ 		if (R.bLeader && U.State == ESquad::Charge && R.Strike <= 0.f && U.Clock > 22.f) S.Arms = EArms::Point;      // he points the way
+-		Pose(H, S, R.Seed, Dt, I, bUp, 0.f, false); float* Man = RiderMats.GetData() + I * Men * 12;
++		const FVec Thrown{H.VX(), 0, H.VZ()};      // before the fall takes the horse's speed
++		Pose(H, S, R.Seed, Dt, I, bUp, 0.f, false); Fall(Game, H, R.Seed, Size, CoatList[R.Coat].Build, I, Dt); float* Man = RiderMats.GetData() + I * Men * 12;
+ 		const int32 Armour = R.bLeader ? (R.Side == Attacker ? Plate : Silver) : R.Side == Attacker ? (R.Slot % 4 == 1 ? Scales : -1) : (R.Slot % 5 == 1 ? Silver : -1); ShowHorse(H, R.Coat, R.Gone > 19.f ? -1 : Armour, R.Side, R.Seed, Size, I, Eye);
+ 		if (bUp) { F.At = {H.X, H.Y, H.Z}; F.Yaw = H.Yaw; if (Far < 95.f) { FMemory::Memcpy(F.Mat, Man, sizeof(F.Mat)); FCombatant A = Body(F, R.Side); F.Body.Watch(A, Dt); } else F.Body.Known = false; }
+ 		else
+ 		{
+-			if (!F.bDown) { F.bDown = true; const float X = FMath::Sin(H.Yaw), Z = FMath::Cos(H.Yaw), Side = R.bLeft ? -1.f : 1.f; F.Body.Start({H.VX(), 0, H.VZ()}, {Z * 85.f * Side - X * 40.f, 35.f, -X * 85.f * Side - Z * 40.f}, 1.35f); }
+-			if (!F.Body.Known) continue; FCombatant A = Body(F, R.Side); F.Body.Open = Game.Sim->Open(); if (Far < 110.f || R.Gone < 4.f) F.Body.Step(A, Dt, true); FMemory::Memcpy(Man, F.Mat, sizeof(F.Mat)); PoseBow(Man, 0.f, false);
++			if (!F.bDown) { F.bDown = true; const float X = FMath::Sin(H.Yaw), Z = FMath::Cos(H.Yaw), Side = R.bLeft ? -1.f : 1.f; F.Body.Start(Thrown, {Z * 85.f * Side - X * 40.f, 35.f, -X * 85.f * Side - Z * 40.f}, 1.35f); }
++			if (!F.Body.Known) continue; FCombatant A = Body(F, R.Side); F.Body.Open = Game.Sim->Open(); FTumble::FLump Lumps[24]; if (Far < 110.f || R.Gone < 4.f) { const int32 Count = Under(F, Lumps, 24); F.Body.Step(A, Dt, true, Lumps, Count); } FMemory::Memcpy(Man, F.Mat, sizeof(F.Mat)); PoseBow(Man, 0.f, false);
+ 		}
+ 		ShowMan((R.Side == Attacker ? 0 : 3) + (bSpear ? 1 : 0), 30000 + I, At(F.At), F.Yaw, Size, I, bUp ? 0.f : .3f, Eye, false);
+ 	}
+@@ -339,12 +369,25 @@ void FStrandCavalry::Draw(AStrandBattle& Game, float Dt)
+         FHorse& H=Saddle.Horse;
+         const auto V=F.Velocity();
+         TrackSiegeHorse(H,F.Pos,F.Yaw,FMath::Sqrt(V.X*V.X+V.Z*V.Z),Dt);
+-        Hooves(Game,H,Beats[N],.37f,Dt,true);
++        if (H.IsDown()) H.Place(F.Pos.X,F.Pos.Z,F.Yaw);
++        bSiegeMount=true; Hooves(Game,H,Beats[N],.37f,Dt,true,N);
+         FSeat Seat; Seat.bShield=F.Guard>.1f; Seat.Arms=EArms::Carry;
+-        Pose(H,Seat,.37f,Dt,N,!Game.bFirstPerson,F.Draw,F.Draw>.02f);
++        Pose(H,Seat,.37f,Dt,N,!Game.bFirstPerson,F.Draw,F.Draw>.02f); Fall(Game,H,.37f,1.f,CoatList[2].Build,N,Dt);
+         ShowHorse(H,2,Plate,Game.Hero().Side,.37f,1.f,N,Eye);
+         if(!Game.bFirstPerson) ShowMan(Game.Hero().Side*3+int32(Game.Hero().Kind),Game.HeroIndex,At(F.Pos),H.Yaw,1.f,N,F.Hurt*.4f,Eye,false);
+     }
++    else if (Game.Story && bSiegeMount)
++    {      // he died in the saddle, or got down. A horse that lost him goes down with him
++        FHorse& H=Saddle.Horse;
++        if (!Game.Fighter || Game.Fighter->Dead<=0.f) bSiegeMount=false;
++        else
++        {
++            if (!H.IsDown()) { H.HitX=-FMath::Sin(Game.Fighter->HitFrom); H.HitZ=-FMath::Cos(Game.Fighter->HitFrom); H.Start(H.Speed>4.5f ? EHorseMove::Fall : EHorseMove::Death); }
++            H.Step({},Dt,Game.Sim->Open()); Hooves(Game,H,Beats[N],.37f,Dt,true,N);
++            Pose(H,FSeat{},.37f,Dt,N,false,0.f,false); Fall(Game,H,.37f,1.f,CoatList[2].Build,N,Dt);
++            ShowHorse(H,2,Plate,Game.Hero().Side,.37f,1.f,N,Eye);
++        }
++    }
+     else if (bSaddled && Game.Fighter)
+     {
+ 		const FHorse& H = Saddle.Horse; if (Saddle.bHorse) ShowHorse(H, Saddle.Coat, -1, Game.Hero().Side, .37f, 1.f, N, Eye);
+diff --git a/unreal/Strand/Source/Strand/StrandCavalry.h b/unreal/Strand/Source/Strand/StrandCavalry.h
+index 8149351..921197e 100644
+--- a/unreal/Strand/Source/Strand/StrandCavalry.h
++++ b/unreal/Strand/Source/Strand/StrandCavalry.h
+@@ -2,6 +2,7 @@
+ // horse, and turns what happens into sound, dust and words. The models come from tools/horse. Without them there are no horses.
+ #pragma once
+ #include "CoreMinimal.h"
++#include "Core/StrandHorseFall.h"
+ #include "Core/StrandSaddle.h"
+ #include "Core/StrandTumble.h"
+ #include "StrandBattle.h"
+@@ -22,6 +23,7 @@ public:
+ 	bool Riding() const { return bReady && Saddle.Mounted(); }
+ 	bool TakesHold() const { return Offer() >= 0 || Riding(); }      // E means the horse and not "Hold the line"
+ 	const Strand::FSaddle& Player() const { return Saddle; }
++	bool ShowsSiegeRider(int32 Man, bool bDead) const;      // false: the crowd draws him
+ 	const Strand::FCavalry* Horsemen() const { return Rules.Get(); }      // for the test cameras
+ 
+ private:
+@@ -39,11 +41,13 @@ private:
+ 	void Pose(const Strand::FHorse& H, const Strand::FSeat& Seat, float Seed, float Dt, int32 Row, bool bRider, float Drawn, bool bArrow);
+ 	void ShowHorse(const Strand::FHorse& H, int32 Coat, int32 Armour, int32 Side, float Seed, float Size, int32 Row, const FVector& Eye);
+ 	void ShowMan(int32 Kind, int32 Who, const FVector& Spot, float Yaw, float Size, int32 Row, float Hurt, const FVector& Eye, bool bInside);
+-	void Hooves(AStrandBattle& Game, const Strand::FHorse& H, FBeat& Beat, float Seed, float Dt, bool bMine);
++	void Hooves(AStrandBattle& Game, const Strand::FHorse& H, FBeat& Beat, float Seed, float Dt, bool bMine, int32 Row);
++	void Fall(AStrandBattle& Game, Strand::FHorse& H, float Seed, float Size, int32 Build, int32 Row, float Dt);      // after Pose: a dying horse is a body and not a clip
++	int32 Under(const FFallen& F, Strand::FTumble::FLump* Out, int32 Room) const;      // the fallen horses that a thrown man comes down on
+ 	Strand::FCombatant Body(FFallen& F, int32 Side) const;
+ 	void PosePlayer(AStrandBattle& Game, float Dt);
+-	bool bReady = false, bSaddled = false, bBody = false;
+-	TUniquePtr<Strand::FCavalry> Rules; Strand::FSaddle Saddle;
++	bool bReady = false, bSaddled = false, bBody = false, bSiegeMount = false;
++	TUniquePtr<Strand::FCavalry> Rules; Strand::FSaddle Saddle; Strand::FHorseFalls Falls;
+ 	FStrandRig Rows, Horses, Riders;      // the clips, kept on the processor; this frame's horses; this frame's riders
+ 	Strand::FHorseRows Clips; TArray<float> HorseMats, RiderMats, Aims, Moods;
+ 	FStrandPool Body_[Coats][BodyLods], Mane[Coats][Lods], Tail[Coats][Lods], Tack[Kits][Builds][Lods]; FKind Kinds[6];

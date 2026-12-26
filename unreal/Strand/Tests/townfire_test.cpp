@@ -12,17 +12,24 @@ int main()
 	for (int I = 0; I < 240 * 60; ++I) T.Step(1 / 60.f); Check(T.Alight == FTownFire::Later, "more after four minutes, and no more than meant", T.Alight);
 	size_t Cold = 0; while (T.Fire[Cold] > 0.f) ++Cold; T.Scorch(Hs[Cold].At, 5.f); Check(T.Fire[Cold] > 0.f, "a roof that a dragon breathes on catches", T.Fire[Cold]); T.Scorch(Hs[0].At, 900.f); Check(T.Alight == FTownFire::Most, "never more than the most", T.Alight);
 	T.Reset(); Check(T.Alight == 0, "a new battle starts again", T.Alight);
+	// weather: a gale carries the fire downwind, either way it blows, and rain slows it. Up to the usual breeze the roofs catch in the old order
+	{
+		const auto After = [&](const FVec& Air, float Rain, float Seconds) { FTownFire W; W.Build(Hs); W.Air = Air; W.Rain = Rain; W.Reach(Gate, 14); for (int I = 0; I < int(Seconds * 60); ++I) W.Step(1 / 60.f); return W; };
+		const auto Middle = [&](const FTownFire& W) { float X = 0; for (size_t I = 0; I < Hs.size(); ++I) if (W.Fire[I] > 0.f) X += Hs[I].At.X / float(W.Alight); return X; };
+		const FTownFire East = After({14, 0, 0}, 0, 200), West = After({-14, 0, 0}, 0, 200), Calm = After({}, 0, 200), Usual = After(FTownFire{}.Air, 0, 200), Dry = After({}, 0, 30), Soaked = After({}, 1, 30);
+		Check(Middle(East) - Middle(West) > 20.f, "a gale carries the town's fire downwind, metres", Middle(East) - Middle(West)); Check(Calm.Fire == Usual.Fire, "the usual breeze does not", Middle(Usual)); Check(Soaked.Alight < Dry.Alight && Soaked.Alight > 0, "in heavy rain fewer roofs catch in half a minute", Dry.Alight - Soaked.Alight);
+	}
 
 	// a dragon in the hardest turn, breathing at the ground: one stream from the jaws to where it lands
 	{
-		FBattle B(7, 0.06f); FDragon D[2]{FDragon(0), FDragon(1)}; const FDragon* P[2] = {&D[0], &D[1]}; FFx F; D[1].Pos = {60, HeightAt(60, -90) + 37.f, -90}; D[1].Speed = 52; float Gap = 0, Start = 0, Land = 0;
+		FBattle B(7, 0.06f); FDragon D[2]{FDragon(0), FDragon(1)}; const FDragon* P[2] = {&D[0], &D[1]}; FFx F; D[1].Pos = {60, HeightAt(60, -90) + 37.f, -90}; D[1].Speed = 52; float Gap = 0, Start = 0, Land = 0; int Seen = 0;
 		for (int I = 0; I < 240; ++I)
 		{
-			D[1].Aim = Heading(D[1].Yaw, -0.4f); D[1].Fly(B, 1 / 60.f, D[1].Yaw + 1.2f, 0, 1.f, I > 20, false); F.Step(B, P, {0, 60, 0}, {0, 0, 1}, 1 / 60.f); for (auto& New : F.New) New.clear(); if (I < 100 || !D[1].bBreathing) continue;
-			const FVec M = D[1].Mouth(), Way = D[1].Hit - M; const float Reach = Way.Length(); std::vector<std::pair<float, float>> On; for (int K = 0; K < 58; ++K) { const FCard& C = F.Jets[1].Cards[size_t(K)]; const float Along = (C.Where(F.Now) - M).Dot(Way.Unit()), Half = C.Size(F.Now) * 0.35f; if (C.Birth > 0) On.push_back({Along - Half, Along + Half}); }
+			D[1].Aim = Heading(D[1].Yaw, -0.4f); D[1].Fly(B, 1 / 60.f, D[1].Yaw + 1.2f, 0, 1.f, I > 20, false); F.Step(B, P, {0, 60, 0}, {0, 0, 1}, 1 / 60.f); for (auto& New : F.New) New.clear(); const FFlame& Fire = F.Jets[1].Flame; if (I < 40 || !D[1].bBreathing || Fire.Blown < 0.85f || Fire.Force < 0.3f) continue; ++Seen;
+			const FVec M = D[1].Mouth(), Way = D[1].Hit - M; const float Reach = Way.Length(); std::vector<std::pair<float, float>> On; for (size_t K = 0; K < FFx::FJet::Core; ++K) { const FCard& C = F.Jets[1].Cards[K]; const float Along = (C.Where(F.Now) - M).Dot(Way.Unit()), Half = C.Size(F.Now) * 0.35f; if (C.Birth > 0) On.push_back({Along - Half, Along + Half}); }
 			std::sort(On.begin(), On.end()); Start = std::max(Start, On.empty() ? 99.f : On[0].first); float Upto = On.empty() ? 0.f : On[0].second; for (const auto& [Lo, Hi] : On) { Gap = std::max(Gap, Lo - Upto); Upto = std::max(Upto, Hi); } Land = std::max(Land, std::fabs(Reach - Upto));
 		}
-		Check(Gap <= 0.f, "the stream has no gap in the hardest turn, metres", Gap); Check(Start < 1.5f, "it starts at the jaws, metres", Start); Check(Land < 9.f, "and ends where it lands, metres", Land);
+		Check(Seen > 10, "frames in which a breath reaches from the jaws to the ground", Seen); Check(Gap <= 0.f, "no gap in it in the hardest turn, metres", Gap); Check(Start < 1.5f, "it starts at the jaws, metres", Start); Check(Land < 30.f, "and at 90 m, whipped round this fast, ends this far off, metres", Land);
 	}
 
 	// the whole battle with the town: does every card get to live out its life before its place is needed again?
