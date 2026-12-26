@@ -1,6 +1,6 @@
-# One build with pull requests 1 to 7 and 9 to 13
+# One build with pull requests 1 to 7 and 9 to 14
 
-This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10), falling horses (11), wind and rain (12), and ruins that cost less to draw (13). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10, 11 and 12 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md`, `HORSES.md` and `WEATHER.md`. Those files still explain how each part works and what its limits are.
+This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10), falling horses (11), wind and rain (12), ruins that cost less to draw (13), and tests with random battles (14). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10, 11 and 12 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md`, `HORSES.md` and `WEATHER.md`. Those files still explain how each part works and what its limits are.
 
 **None of this has been built or run in Unreal yet.** See "What was checked" at the end.
 
@@ -103,8 +103,9 @@ The dragonfire itself has no switch.
 
 ## What was checked, and how
 
-- All 39 shorter engine-free tests (54 runs) pass with both patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
+- All 40 shorter engine-free tests (55 runs) pass with both patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
 - `Tests/combined_test.cpp` is new. It runs the duel, wounds, weather, saddle, dragon bodies, fire and damage in one loop, in the order of `Tick`: a pass over tents at 30, 60 and 120 frames a second, a landing among wagons, mounting and getting down with and without a wound, a new battle begun from the saddle, 30 seconds in the press, and the siege. The pass and the press also run in a storm. It also ran clean under the address and undefined-behaviour sanitizers.
+- `Tests/chaos_test.cpp` plays battles in which everybody acts at random, and `Tests/check_names.py` finds names in `Core` that Unreal's compiler would refuse. Both pass with the patches applied. GitHub runs them on pull requests.
 - The patched files were put through clang with stand-ins for Unreal's headers. The patch adds no error to those the stand-ins cause by themselves. That catches wrong names and arguments, not what Unreal's own headers would refuse.
 - The patch applies, and comes out again, in a copy with Windows line endings.
 - **Not checked:** the Unreal build, shaders, looks, sound, shadows and real frame time.
