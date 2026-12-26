@@ -1,6 +1,6 @@
-# One build with pull requests 1 to 7 and 9 to 12
+# One build with pull requests 1 to 7 and 9 to 13
 
-This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10), falling horses (11), and wind and rain (12). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10, 11 and 12 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md`, `HORSES.md` and `WEATHER.md`. Those files still explain how each part works and what its limits are.
+This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10), falling horses (11), wind and rain (12), and ruins that cost less to draw (13). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10, 11 and 12 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md`, `HORSES.md` and `WEATHER.md`. Those files still explain how each part works and what its limits are.
 
 **None of this has been built or run in Unreal yet.** See "What was checked" at the end.
 
@@ -24,7 +24,8 @@ This branch holds the roadside verges (1), dragonfire (2), destruction and burn 
    Either patch can be put in or taken out alone, in any order. `SPEED.md` says how to time the battle with and without it.
 3. Generate the Visual Studio project files again (there are new source files) and build the editor target.
 4. Open the project once and wait for "ready" in the Output Log. This first start is long: it imports three larger effect textures, rewrites the fire and smoke materials, builds 98 ruin models, makes the rain material, and makes the ground, grass and flags again so that they read the shared wind.
-5. Look in the log for `things can be damaged` with a number above 0, and for shader errors in `M_Fx*`, `M_Field*` and `M_Rain`.
+5. Optional, and best left until the rest has been looked at: `git apply unreal/Strand/LEAVES.patch` keeps the leaves on far trees and hedges. The next start of the editor then builds the whole town again, which takes several minutes. Nothing else depends on it, and `TOWN-COST.md` says what to compare.
+6. Look in the log for `things can be damaged` with a number above 0, and for shader errors in `M_Fx*`, `M_Field*` and `M_Rain`.
 
 If the patch does not apply, your copies of the reserved files have moved on since `main` at `ddedc5d`. The table below says what goes where, and the lines are in `DAMAGE.md`, `GAIT.patch`, `DUEL.md`, `INJURY.patch`, `HORSES.patch` and `WEATHER.patch`.
 
