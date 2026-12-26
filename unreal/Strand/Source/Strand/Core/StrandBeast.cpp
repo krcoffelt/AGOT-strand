@@ -106,7 +106,7 @@ void FBeastBody::Reset(const FBeastRig* InRig, float Length, uint32_t Seed)
 	Rig = InRig; Size = Length / Rig->Long; const size_t N = Rig->Joints.size(); Local.assign(N, {}); Turn.assign(N, {}); Place.assign(N, {}); Offset.assign(N, {}); Out.assign(N * 12, 0.f); Feet.assign(Rig->Legs.size(), {}); LegSwing.assign(Rig->Legs.size(), {}); LegSpread = LegSwing; Footfalls.clear();
 	Links.clear(); for (size_t I = 1; I < Rig->Tail.size(); ++I) Links.push_back((Rig->Joints[size_t(Rig->Tail[I])].Rest - Rig->Joints[size_t(Rig->Tail[I - 1])].Rest).Length() * Size); Links.push_back(Links.back()); Bead.assign(Links.size() + 1, {}); WasBead = Bead;
 	// how it stands: the first row of Idle gives each foot its home under the body
-	const FBeastClip& Idle = *Rig->Clip("Idle"); const size_t Row = size_t(Idle.First); for (size_t I = 0; I < N; ++I) { Local[I] = Rig->Turns[Row * N + I]; Offset[I] = Rig->Offsets[Row * N + I]; } Forward(); Home.clear(); HomeTurn.clear(); HomeBow.clear(); for (const FBeastRig::FLeg& L : Rig->Legs) { Home.push_back(Place[size_t(L.Foot)]); if (!L.bFore) LegLong = Offset[size_t(L.Knee)].Length() + Offset[size_t(L.Foot)].Length(); HomeTurn.push_back(Turn[size_t(L.Foot)]); const FVec Hip = Place[size_t(L.Hip)], Out = Place[size_t(L.Knee)] - Hip, Way = (Place[size_t(L.Foot)] - Hip).Unit(); HomeBow.push_back((Out - Way * Out.Dot(Way)).Unit()); }
+	const FBeastClip& Idle = *Rig->Clip("Idle"); const size_t Row = size_t(Idle.First); for (size_t I = 0; I < N; ++I) { Local[I] = Rig->Turns[Row * N + I]; Offset[I] = Rig->Offsets[Row * N + I]; } Forward(); Home.clear(); HomeTurn.clear(); HomeBow.clear(); for (const FBeastRig::FLeg& L : Rig->Legs) { Home.push_back(Place[size_t(L.Foot)]); if (!L.bFore) LegLong = Offset[size_t(L.Knee)].Length() + Offset[size_t(L.Foot)].Length(); HomeTurn.push_back(Turn[size_t(L.Foot)]); const FVec Hip = Place[size_t(L.Hip)], Knee = Place[size_t(L.Knee)] - Hip, Way = (Place[size_t(L.Foot)] - Hip).Unit(); HomeBow.push_back((Knee - Way * Knee.Dot(Way)).Unit()); }
 	NeckYaw = NeckPitch = HeadYaw = HeadPitch = JawAt = Squat = Sway = Twist = Hang = Drag = {}; Life.Reset(Seed, Length, Rig->Legs.size()); Load = 0.f; for (int S = 0; S < 2; ++S) { Tip[S] = Wrist[S] = Lift[S] = {}; HandWas[S] = 0.f; } Shove = WasVel = Pull = {}; Clock = Gait = WasRoll = FlyMix = DiveMix = FireMix = Grab = 0.f; bFresh = true;
 }
 void FBeastBody::Forward(int From)
@@ -185,13 +185,13 @@ void FBeastBody::Limbs(float Dt, const FBeastWish& W)
 // swing against each other and drop on the side whose foot is up. Returns how far the chest is tipped nose down, for the neck to make up.
 float FBeastBody::Trunk(float Dt, const FBeastWish& W)
 {
-	const float Air = 1.f - W.Ground, Calm = 1.f - 0.65f * W.Ridden, Step = Stride * W.Ground, Beat = FlyMix * Air * Calm * BeastManner.Wave, Turn = Tau * Life.Row, Walk1 = Tau * Gait; const size_t Count = Rig->Spine.size() + 1;
+	const float Air = 1.f - W.Ground, Calm = 1.f - 0.65f * W.Ridden, Step = Stride * W.Ground, Beat = FlyMix * Air * Calm * BeastManner.Wave, Rowing = Tau * Life.Row, Walk1 = Tau * Gait; const size_t Count = Rig->Spine.size() + 1;
 	const float Rate = bFresh ? 0.f : std::clamp((W.Roll - WasRoll) / Dt, -2.f, 2.f); WasRoll = W.Roll; const int Steps = std::max(1, int(std::ceil(Dt * 120.f))); for (int K = 0; K < Steps; ++K) Drag.To(-0.11f * Rate * Air * Calm * BeastManner.Wave, 34.f / Size, 7.f, Dt / Steps);
 	// each part's own angle against the way it flies or walks: T is 0 at the hips and 1 at the chest. Every bone gets the difference from the one behind it
-	auto Tip = [&](float T) { return -Beat * (0.055f + 0.035f * T) * std::sin(Turn - 1.7f + 1.2f * T) + Calm * ((0.03f - 0.11f * T) * Life.Heave - 0.016f * T * Life.Lung) + W.Ground * (-0.30f * T * Life.Rung[1].X + 0.030f * Step * std::sin(2.f * Walk1 + 0.6f + 1.4f * T)); };
+	auto Rise = [&](float T) { return -Beat * (0.055f + 0.035f * T) * std::sin(Rowing - 1.7f + 1.2f * T) + Calm * ((0.03f - 0.11f * T) * Life.Heave - 0.016f * T * Life.Lung) + W.Ground * (-0.30f * T * Life.Rung[1].X + 0.030f * Step * std::sin(2.f * Walk1 + 0.6f + 1.4f * T)); };
 	auto Swing = [&](float T) { return Step * 0.11f * std::sin(Walk1 + 2.2f * T) + Air * Calm * BeastManner.Wave * 0.022f * std::sin(Clock * 0.83f + 1.7f * T) + Life.Twist * (T - 0.5f); };
 	auto Bank = [&](float T) { return Drag.X * (1.f - T) + Step * 0.095f * std::cos(3.1416f * T) * std::sin(Walk1 + 0.4f) - Life.Lean * 0.6f * (1.f - 0.5f * T) + Air * Calm * 0.035f * Life.Soaring * Life.Drift(41, 0.7f) * BeastManner.Wave; };
-	float X = 0, Y = 0, Z = 0; auto Give = [&](int Joint, float T) { const float A = Tip(T), B = Swing(T), C = Bank(T); Bend(Joint, AcrossX, A - X); Bend(Joint, UpY, B - Y); Bend(Joint, AlongZ, C - Z); X = A; Y = B; Z = C; };
+	float X = 0, Y = 0, Z = 0; auto Give = [&](int Joint, float T) { const float A = Rise(T), B = Swing(T), C = Bank(T); Bend(Joint, AcrossX, A - X); Bend(Joint, UpY, B - Y); Bend(Joint, AlongZ, C - Z); X = A; Y = B; Z = C; };
 	Give(Rig->Hips, 0.f); for (size_t K = 0; K < Rig->Spine.size(); ++K) Give(Rig->Spine[K], float(K + 1) / float(Count)); Give(Rig->Chest, 1.f); return -X;
 }
 
