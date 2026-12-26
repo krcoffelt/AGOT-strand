@@ -1,6 +1,6 @@
-# One build with pull requests 1 to 7 and 9 to 14
+# One build with pull requests 1 to 7 and 9 to 15
 
-This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10), falling horses (11), wind and rain (12), ruins that cost less to draw (13), and tests with random battles (14). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10, 11 and 12 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md`, `HORSES.md` and `WEATHER.md`. Those files still explain how each part works and what its limits are.
+This branch holds the roadside verges (1), dragonfire (2), destruction and burn damage (3), soldier movement (4), dragon movement (5) and close combat (6). They merged without conflicts. It also has the automatic tests (7) and the faster battle rules (9), temporary injuries (10), falling horses (11), wind and rain (12), ruins that cost less to draw (13), tests with random battles (14), and fairer open-field battles (15). `COMBINED.patch` holds every hookup line of 3, 4, 6, 10, 11 and 12 for the reserved files, so this page replaces the setup steps in `DAMAGE.md`, `GAIT.md`, `DUEL.md`, `INJURY.md`, `HORSES.md` and `WEATHER.md`. Those files still explain how each part works and what its limits are.
 
 **None of this has been built or run in Unreal yet.** See "What was checked" at the end.
 
@@ -21,7 +21,12 @@ This branch holds the roadside verges (1), dragonfire (2), destruction and burn 
 
        git apply unreal/Strand/SPEED.patch
 
-   Either patch can be put in or taken out alone, in any order. `SPEED.md` says how to time the battle with and without it.
+   Each patch can be put in or taken out alone, in any order. `SPEED.md` says how to time the battle with and without it.
+   Then make the open-field battle fair, which changes three lines of `StrandSim.cpp`:
+
+       git apply unreal/Strand/BALANCE.patch
+
+   This one is a matter of taste, so it stays apart. Without a player the Greens won 14 of 16 full battles. With the patch 16 others went 8 to 8. The number `PlaceLost` sets how even it is, and `BALANCE.md` has a table for it. The siege does not change.
 3. Generate the Visual Studio project files again (there are new source files) and build the editor target.
 4. Open the project once and wait for "ready" in the Output Log. This first start is long: it imports three larger effect textures, rewrites the fire and smoke materials, builds 98 ruin models, makes the rain material, and makes the ground, grass and flags again so that they read the shared wind.
 5. Optional, and best left until the rest has been looked at: `git apply unreal/Strand/LEAVES.patch` keeps the leaves on far trees and hedges. The next start of the editor then builds the whole town again, which takes several minutes. Nothing else depends on it, and `TOWN-COST.md` says what to compare.
@@ -82,6 +87,7 @@ The verges are the one part that the patch does not place. Copy the six `.sprop`
 | Close combat | Take out the line in `Begin` that makes `Duel`. The old fighting comes back |
 | Injuries | Take out the line in `Begin` that makes `Injury` |
 | Falling horses | Set `Most` in `FHorseFalls` (`Core/StrandHorseFall.h`) to 0. They then play the old clips |
+| Fairer battles | `git apply -R unreal/Strand/BALANCE.patch` |
 | Wind and rain | `Strand.Weather 1` for fair weather, `Strand.Rain 0` to draw no drops. It cannot be turned off entirely without its lines |
 | Faster rules | `git apply -R unreal/Strand/SPEED.patch` |
 | Damage | Take out the line `Ruins.Open`. Nothing is then found to damage |
@@ -103,7 +109,7 @@ The dragonfire itself has no switch.
 
 ## What was checked, and how
 
-- All 40 shorter engine-free tests (55 runs) pass with both patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
+- All 41 shorter engine-free tests (56 runs) pass with all three patches applied. To repeat them: `python unreal/Strand/Tests/run_tests.py`. GitHub runs them on every push, and the whole battles of `sim_test` on the pull request.
 - `Tests/combined_test.cpp` is new. It runs the duel, wounds, weather, saddle, dragon bodies, fire and damage in one loop, in the order of `Tick`: a pass over tents at 30, 60 and 120 frames a second, a landing among wagons, mounting and getting down with and without a wound, a new battle begun from the saddle, 30 seconds in the press, and the siege. The pass and the press also run in a storm. It also ran clean under the address and undefined-behaviour sanitizers.
 - `Tests/chaos_test.cpp` plays battles in which everybody acts at random, and `Tests/check_names.py` finds names in `Core` that Unreal's compiler would refuse. Both pass with the patches applied. GitHub runs them on pull requests.
 - The patched files were put through clang with stand-ins for Unreal's headers. The patch adds no error to those the stand-ins cause by themselves. That catches wrong names and arguments, not what Unreal's own headers would refuse.
