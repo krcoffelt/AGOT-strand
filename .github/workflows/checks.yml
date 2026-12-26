@@ -1,0 +1,58 @@
+# What the ordinary tests cannot see: names that Unreal's compiler refuses, and memory that is misused without a crash. About 5 minutes.
+# The same on your own machine: the two scripts say how at their top, unreal/Strand/Tests/check_names.py and chaos_test.cpp
+name: Checks
+
+on:
+  push:
+    branches: [main]
+    paths: &rules
+      - unreal/Strand/Source/Strand/Core/**
+      - unreal/Strand/Tests/**
+      - .github/workflows/checks.yml
+  pull_request:
+    paths: *rules
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  names:
+    name: Names that Unreal refuses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: &rules-only
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /unreal/Strand/Source/Strand/Core/
+            /unreal/Strand/Tests/
+            /unreal/Strand/Content/StrandData/*.sanim
+            /unreal/Strand/Content/StrandData/*.sbone
+      - run: python3 unreal/Strand/Tests/check_names.py
+
+  chaos:
+    name: Random battles with memory checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: *rules-only
+      - name: Build
+        working-directory: unreal/Strand
+        run: |
+          mkdir /tmp/chaos
+          ls Source/Strand/Core/*.cpp Tests/chaos_test.cpp | xargs -P "$(nproc)" -I{} sh -c 'g++ -std=c++20 -O1 -g -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined -fno-sanitize-recover=undefined -ISource/Strand/Core -c {} -o /tmp/chaos/$(basename {} .cpp).o || exit 255'
+          g++ -fsanitize=address,undefined /tmp/chaos/*.o -o /tmp/chaos/chaos
+      - name: Fight
+        working-directory: unreal/Strand
+        run: |
+          /tmp/chaos/chaos Content/StrandData/ field & field=$!
+          /tmp/chaos/chaos Content/StrandData/ siege
+          wait $field
