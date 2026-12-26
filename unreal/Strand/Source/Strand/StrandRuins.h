@@ -24,7 +24,8 @@ public:
 
 private:
 	static constexpr int32 Looks = int32(Strand::EWreck::Count), Kinds = int32(Strand::EBit::Count);
-	struct FPlace { TWeakObjectPtr<UInstancedStaticMeshComponent> Whole; int32 Index = 0; FTransform At; int32 Slot[Looks] = {-1, -1, -1, -1}; };
+	enum class EPut : uint8 { Away, Standing, Sinking };                 // out of sight, in its place, or on its way down
+	struct FPlace { TWeakObjectPtr<UInstancedStaticMeshComponent> Whole; int32 Index = 0; FTransform At; int32 Slot[Looks] = {-1, -1, -1, -1}; EPut Put[Looks] = {EPut::Standing, EPut::Away, EPut::Away, EPut::Away}; };      // Put: as it was last sent
 	struct FModel { UStaticMesh* Mesh[Looks] = {}; UInstancedStaticMeshComponent* Drawn[Looks] = {}; };
 	UInstancedStaticMeshComponent* Make(UStaticMesh* Mesh);
 	void Show(int32 Thing);
@@ -32,5 +33,5 @@ private:
 	TArray<FPlace> Places;            // one for each of Damage.Things
 	TArray<FModel> Models;            // one for each of Strand::Makes()
 	UInstancedStaticMeshComponent* Loose[Kinds] = {};
-	TArray<FTransform> Poses; int32 WereLoose[Kinds] = {}; bool bWereStill = true;
+	TArray<FTransform> Poses, Sent[Kinds]; bool bWereStill = true;            // Sent: where each piece of debris was last drawn
 };
